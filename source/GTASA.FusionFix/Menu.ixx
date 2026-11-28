@@ -610,22 +610,12 @@ static void LimitMenuFrame()
     menuFpsLimiter.Sync();
 }
 
-// Temporary diagnostics for the stutter of the dancing minigames at a 30 FPS limit: FusionFix_Frames.log in the game's folder
-// has the frames that came much later or earlier than the limit asks for (how long the game worked, how long the limiter
-// waited, the time step the game used) and a summary of every ten seconds of play: besides the frames, where in the display's
-// refresh the Present calls fell, how long they took and how regularly they returned, and what the window manager counted
-// of the display (refreshes, frames dropped, missed). The menus and the frame after them are left out.
-namespace FrameLog
+// The clock of the gameplay limiter, and what the window manager says about the display
+namespace FrameClock
 {
-    FILE* Out = nullptr;
-    double Frequency = 0.0;
-    double PreviousLeft = 0.0, WindowStart = 0.0, Average = 0.0;
-    double Longest = 0.0, Shortest = 0.0, WorkTotal = 0.0, WorkLongest = 0.0;
-    double PresentTotal = 0.0, PresentLongest = 0.0;
-    double PreviousReturn = 0.0, ReturnShortest = 0.0, ReturnLongest = 0.0;
-    uint32_t Frames = 0, Slow = 0, Fast = 0, Lines = 0, AtEnd = 0, Presents = 0, Locked = 0, Quarters[4]{};
-    bool Described = false;
+    double Frequency = 0.0;     // ticks of the clock in a millisecond
 
+    // The time in milliseconds
     double Now()
     {
         if (Frequency == 0.0)
@@ -639,13 +629,11 @@ namespace FrameLog
         return static_cast<double>(counter.QuadPart) / Frequency;
     }
 
-    // What the window manager says about the display: when a refresh started (in the milliseconds of Now()), how long a
-    // refresh is, and its own counts since the start
+    // When a refresh of the display started (in the milliseconds of Now()) and how long a refresh is
     struct DisplayTiming
     {
         double vblank = 0.0;
         double period = 0.0;
-        unsigned long long refreshes = 0, dropped = 0, missed = 0, late = 0;
     };
 
     bool QueryDisplayTiming(DisplayTiming& timing)
@@ -668,46 +656,23 @@ namespace FrameLog
         Now();      // the frequency
         timing.vblank = static_cast<double>(info.qpcVBlank) / Frequency;
         timing.period = static_cast<double>(info.qpcRefreshPeriod) / Frequency;
-        timing.refreshes = info.cRefresh;
-        timing.dropped = info.cFramesDropped;
-        timing.missed = info.cFramesMissed;
-        timing.late = info.cFramesLate;
         return timing.period > 1.0;
     }
 
-    void Write(const char* format, ...)
-    {
-        if (!Out)
-        {
-            char path[MAX_PATH]{};
-            GetModuleFileNameA(nullptr, path, MAX_PATH);
-            if (auto slash = strrchr(path, '\\'))
-                slash[1] = 0;
-            strcat_s(path, "FusionFix_Frames.log");
-            fopen_s(&Out, path, "a");
-            if (Out && ftell(Out) > 512 * 1024)
-            {
-                fclose(Out);
-                fopen_s(&Out, path, "w");
-            }
-            if (!Out)
-                return;
-            fprintf(Out, "---- session (FusionFix frames log) ----\n");
-        }
-        char text[512];
-        va_list args;
-        va_start(args, format);
-        vsnprintf(text, sizeof(text), format, args);
-        va_end(args);
-        fprintf(Out, "[%10lu] %s\n", GetTickCount(), text);
-        fflush(Out);
-    }
-
-    // Whether the swap chain is a window's (the window manager shows its frames) and not the full screen's
+    // Whether the swap chain is a window's (the window manager shows its frames) and not the full screen's. It only changes
+    // with the device's reset, so it is looked up once a second
     bool IsWindowed(IDirect3DDevice9* device)
     {
+        static IDirect3DDevice9* checkedDevice = nullptr;
+        static double checkedAt = 0.0;
+        static bool windowed = false;
+        const double now = Now();
+        if (device == checkedDevice && now - checkedAt < 1000.0)
+            return windowed;
+        checkedDevice = device;
+        checkedAt = now;
+        windowed = false;
         IDirect3DSwapChain9* chain = nullptr;
-        bool windowed = false;
         if (SUCCEEDED(device->GetSwapChain(0, &chain)) && chain)
         {
             D3DPRESENT_PARAMETERS pp{};
@@ -715,135 +680,6 @@ namespace FrameLog
             chain->Release();
         }
         return windowed;
-    }
-
-    // How the frames reach the screen: the swap chain's settings and the refresh rate of the display
-    void Describe(IDirect3DDevice9* device)
-    {
-        if (Described || !device)
-            return;
-        Described = true;
-        HWND window = nullptr;
-        D3DDEVICE_CREATION_PARAMETERS creation{};
-        if (SUCCEEDED(device->GetCreationParameters(&creation)))
-            window = creation.hFocusWindow;
-        IDirect3DSwapChain9* chain = nullptr;
-        if (SUCCEEDED(device->GetSwapChain(0, &chain)) && chain)
-        {
-            D3DPRESENT_PARAMETERS pp{};
-            if (SUCCEEDED(chain->GetPresentParameters(&pp)))
-                Write("swap chain: windowed=%d swap effect=%d back buffers=%u interval=0x%X %ux%u msaa=%d", pp.Windowed, int(pp.SwapEffect),
-                    pp.BackBufferCount, pp.PresentationInterval, pp.BackBufferWidth, pp.BackBufferHeight, int(pp.MultiSampleType));
-            chain->Release();
-        }
-        MONITORINFOEXW monitor{};
-        monitor.cbSize = sizeof(monitor);
-        DEVMODEW mode{};
-        mode.dmSize = sizeof(mode);
-        HMONITOR handle = MonitorFromWindow(window ? window : GetDesktopWindow(), MONITOR_DEFAULTTOPRIMARY);
-        if (GetMonitorInfoW(handle, reinterpret_cast<MONITORINFO*>(&monitor)) && EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode))
-            Write("display %ls: %lux%lu at %lu Hz", monitor.szDevice, mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency);
-        DisplayTiming timing;
-        if (QueryDisplayTiming(timing))
-            Write("window manager: a refresh takes %.4f ms (%.3f Hz)", timing.period, 1000.0 / timing.period);
-        else
-            Write("window manager: no timing of the display");
-    }
-
-    // The menus, loading and pauses: the next frame has nothing to be compared with
-    void Restart()
-    {
-        PreviousLeft = 0.0;
-        PreviousReturn = 0.0;
-    }
-
-    void Summary(double now, int limit)
-    {
-        static DisplayTiming before;
-        static bool haveBefore = false;
-        if (Frames)
-        {
-            Write("10 s: %u frames, average %.2f ms (%.1f fps), shortest %.1f, longest %.1f | work average %.1f, longest %.1f | %u late, %u early, %u limited at the end of the frame (limit %d fps)",
-                Frames, (now - WindowStart) / Frames, Frames * 1000.0 / (now - WindowStart), Shortest, Longest, WorkTotal / Frames, WorkLongest, Slow, Fast, AtEnd, limit);
-            if (Presents)
-                Write("     Present call average %.2f, longest %.1f | Present returned every %.1f to %.1f ms | place in the refresh (quarters from its start) %u %u %u %u | %u of %u frames on the display's schedule",
-                    PresentTotal / Presents, PresentLongest, ReturnShortest, ReturnLongest, Quarters[0], Quarters[1], Quarters[2], Quarters[3], Locked, Frames);
-            DisplayTiming timing;
-            if (haveBefore && QueryDisplayTiming(timing))
-                Write("     window manager in these seconds: %llu refreshes, %llu frames dropped, %llu missed, %llu late", timing.refreshes - before.refreshes,
-                    timing.dropped - before.dropped, timing.missed - before.missed, timing.late - before.late);
-        }
-        haveBefore = QueryDisplayTiming(before);
-        Frames = Slow = Fast = AtEnd = Presents = Locked = 0;
-        Quarters[0] = Quarters[1] = Quarters[2] = Quarters[3] = 0;
-        Longest = WorkTotal = WorkLongest = PresentTotal = PresentLongest = ReturnShortest = ReturnLongest = 0.0;
-        Shortest = 1.0e9;
-        WindowStart = now;
-    }
-
-    // arrived: the frame reached the limiter, left: the limiter let it go; place: where in the display's refresh that was
-    // (0 to 1 from its start, below 0 when not known), locked: the limiter followed the display's refreshes
-    void Frame(double arrived, double left, int limit, bool atEnd, double place, bool locked)
-    {
-        AtEnd += atEnd;
-        const double previous = PreviousLeft;
-        PreviousLeft = left;
-        if (previous <= 0.0)
-        {
-            Summary(left, limit);
-            return;
-        }
-
-        const double interval = left - previous;
-        const double work = arrived - previous;
-        const double target = limit > 0 ? 1000.0 / limit : Average;
-        Average = Average <= 0.0 ? interval : Average + (interval - Average) * 0.05;
-        ++Frames;
-        WorkTotal += work;
-        WorkLongest = std::max(WorkLongest, work);
-        Longest = std::max(Longest, interval);
-        Shortest = Shortest > 0.0 ? std::min(Shortest, interval) : interval;
-        Locked += locked;
-        if (place >= 0.0)
-            ++Quarters[std::min(3, static_cast<int>(place * 4.0))];
-
-        const bool late = target > 0.0 && interval > target * 1.25;
-        const bool early = target > 0.0 && interval < target * 0.75;
-        Slow += late;
-        Fast += early;
-        if ((late || early) && Lines < 400)
-        {
-            ++Lines;
-            float step = 0.0f;
-            try
-            {
-                if (CTimer::ms_fTimeStep.is_initialized())
-                    step = CTimer::ms_fTimeStep;
-            }
-            catch (...) {}
-            Write("%s frame: %.1f ms (limit %.1f) = work %.1f + wait %.1f | game's step of the frame before %.3f (%.1f ms)",
-                late ? "late" : "early", interval, target, work, left - arrived, step, step * 20.0f);
-            if (Lines == 400)
-                Write("(the following frames are only counted)");
-        }
-        if (left - WindowStart >= 10000.0)
-            Summary(left, limit);
-    }
-
-    // The Present call: how long it took and how regularly it returned
-    void Presented(double before, double after)
-    {
-        ++Presents;
-        const double call = after - before;
-        PresentTotal += call;
-        PresentLongest = std::max(PresentLongest, call);
-        if (PreviousReturn > 0.0)
-        {
-            const double gap = after - PreviousReturn;
-            ReturnShortest = ReturnShortest > 0.0 ? std::min(ReturnShortest, gap) : gap;
-            ReturnLongest = std::max(ReturnLongest, gap);
-        }
-        PreviousReturn = after;
     }
 }
 
@@ -895,7 +731,7 @@ class PresentPacer
     // Returns when the time came
     static double WaitUntil(double target)
     {
-        double now = FrameLog::Now();
+        double now = FrameClock::Now();
         for (;;)
         {
             const double remaining = target - now;
@@ -908,28 +744,11 @@ class PresentPacer
             }
             else
                 YieldProcessor();
-            now = FrameLog::Now();
+            now = FrameClock::Now();
         }
     }
 
-    // Experiment 4 (Timer.ixx): the time a frame is let go moves by up to 3.5 ms either way, the schedule it follows doesn't,
-    // so the frames still come as often and each stays in its refresh interval. The game's time steps then differ from
-    // frame to frame, as with the limiters of drivers
-    static double Jitter()
-    {
-        if (!(Experiment::Value() & 4))
-            return 0.0;
-        static uint32_t state = 0x9E3779B9u;
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        return (state / 4294967296.0 * 2.0 - 1.0) * 3.5;
-    }
-
 public:
-    double Place = -1.0;    // where in the display's refresh the last frame was let go (0 to 1), below 0 when not known
-    bool Locked = false;    // the last frame followed the display's refreshes
-
     void Start(double limit)
     {
         fps = limit;
@@ -946,13 +765,11 @@ public:
     // Returns when the frame was let go
     double Wait(IDirect3DDevice9* device)
     {
-        Place = -1.0;
-        Locked = false;
         if (period <= 0.0)
-            return FrameLog::Now();
+            return FrameClock::Now();
 
-        FrameLog::DisplayTiming display;
-        const bool known = device && FrameLog::IsWindowed(device) && FrameLog::QueryDisplayTiming(display);
+        FrameClock::DisplayTiming display;
+        const bool known = device && FrameClock::IsWindowed(device) && FrameClock::QueryDisplayTiming(display);
         int cadence = 0;
         if (known)
         {
@@ -966,13 +783,9 @@ public:
         {
             locked = cadence;
             next = slot = 0.0;
-            if (cadence)
-                FrameLog::Write("the limiter follows the display: a frame every %d refreshes of %.4f ms", cadence, display.period);
-            else
-                FrameLog::Write("the limiter follows the clock");
         }
 
-        double now = FrameLog::Now();
+        double now = FrameClock::Now();
         if (cadence)
         {
             const double refresh = display.period;
@@ -989,23 +802,15 @@ public:
             }
             if (slot <= 0.0 || now - target > 0.3 * refresh)
                 target = start + (std::ceil((now - LateTolerance - start) / refresh - 0.5) + 0.5) * refresh;    // the first middle that is not past
-            now = WaitUntil(target + Jitter());
+            now = WaitUntil(target);
             slot = target;
-            Locked = true;
         }
         else
         {
             if (next <= 0.0 || now - next > LateTolerance)
                 next = now;
-            now = WaitUntil(next + Jitter());
+            now = WaitUntil(next);
             next += period;
-        }
-        if (known)
-        {
-            double inside = std::fmod(now - display.vblank, display.period);
-            if (inside < 0.0)
-                inside += display.period;
-            Place = inside / display.period;
         }
         return now;
     }
@@ -1017,26 +822,20 @@ static bool bGameFrame = false;         // inside the game's frame (the idle eve
 static bool bFrameLimited = false;      // the frame has waited already
 static SafetyHookInline PresentHook;
 
-static void LimitGameFrame(IDirect3DDevice9* device, bool atEnd)
+static void LimitGameFrame(IDirect3DDevice9* device)
 {
     if (bFrameLimited)
         return;
     bFrameLimited = true;
-    const double arrived = FrameLog::Now();
-    FrameLog::Describe(device);
-    const double left = presentPacer.Wait(device);
-    FrameLog::Frame(arrived, left, static_cast<int>(fGameLimit), atEnd, presentPacer.Place, presentPacer.Locked);
+    presentPacer.Wait(device);
 }
 
 static HRESULT __stdcall PresentWithLimit(IDirect3DDevice9* device, const RECT* source, const RECT* dest, HWND window, const RGNDATA* dirty)
 {
     if (!bGameFrame)
         return PresentHook.unsafe_stdcall<HRESULT>(device, source, dest, window, dirty);
-    LimitGameFrame(device, false);
-    const double before = FrameLog::Now();
-    const HRESULT result = PresentHook.unsafe_stdcall<HRESULT>(device, source, dest, window, dirty);
-    FrameLog::Presented(before, FrameLog::Now());
-    return result;
+    LimitGameFrame(device);
+    return PresentHook.unsafe_stdcall<HRESULT>(device, source, dest, window, dirty);
 }
 
 static void HookPresent()
@@ -1057,7 +856,6 @@ bool __cdecl RsEventHandler(RsEvent event, void* data)
 {
     if (FrontendMenuManager->m_bMenuActive)
     {
-        FrameLog::Restart();
         presentPacer.Restart();
         return hbRsEventHandler.fun(event, data);
     }
@@ -1078,14 +876,13 @@ bool __cdecl RsEventHandler(RsEvent event, void* data)
 
         RsGlobal->maxFPS = static_cast<int32_t>(fFpsLimit);
         presentPacer.Start(fFpsLimit);
-        FrameLog::Restart();
     }
 
     bGameFrame = true;
     bFrameLimited = false;
     const bool result = hbRsEventHandler.fun(event, data);
     // Without a Present in the frame (or without the hook on it) the wait comes at the end of the frame
-    LimitGameFrame(nullptr, true);
+    LimitGameFrame(nullptr);
     bGameFrame = false;
     return result;
 }

@@ -20,7 +20,11 @@ import Timer;
 //   strikes as often and its thunder follows as late as at 30 fps.
 // - The spin damping of vehicles, peds and objects is scaled by the time step.
 // - The script-moved objects (gates, doors, lifts of missions) move their step per 30 fps frame.
-// Above 30 fps only; at 30 fps or less everything is as the game had it.
+// Above 30 fps only; at 30 fps or less everything is as the game had it, except for the time (the next two points).
+// - At any frame rate, the game's clock and the millisecond timers keep the fractions of milliseconds too. At 30 fps a
+//   frame of 33.33 ms counted as 33 on both, so they ran 1 % behind the real time (the scripts' timers 1.5 %), at
+//   different rates, and the animations that follow the clock and those that follow the time step (the dancing
+//   minigames) drifted apart and stuttered when the frames came evenly 33.33 ms apart.
 
 namespace
 {
@@ -54,6 +58,37 @@ namespace
         return (whole + 0.5f) / 20.0f;
     }
 
+    // The game's clock adds the whole milliseconds of each frame (the time step rounded down), so it runs behind the real
+    // time by the fractions: 1 % at 30 fps (33.33 ms a frame count as 33), 4 % at 60. What it lost is added back, a whole
+    // millisecond at a time
+    uint32_t* Clock = nullptr;                      // CTimer::m_snTimeInMilliseconds
+    uint32_t LastClock = 0;                         // the clock at the end of the last frame
+    bool LastClockKnown = false;
+    double ClockCarry = 0.0;                        // milliseconds the clock has lost, not yet given back
+
+    void KeepClock(float stepNonClipped)
+    {
+        if (!Clock)
+            return;
+        const uint32_t added = *Clock - LastClock;  // what the game added this frame
+        if (LastClockKnown && added <= 300)
+        {
+            ClockCarry += std::min<double>(stepNonClipped * 20.0, 300.0) - added;
+            if (ClockCarry > 2.0 || ClockCarry < -2.0)
+                ClockCarry = 0.0;                   // a pause, a loading screen or a jump of the clock: nothing to give back
+            else if (ClockCarry >= 1.0)
+            {
+                const double whole = std::floor(ClockCarry);
+                *Clock += static_cast<uint32_t>(whole);
+                ClockCarry -= whole;
+            }
+        }
+        else
+            ClockCarry = 0.0;
+        LastClock = *Clock;
+        LastClockKnown = true;
+    }
+
     void UpdateSteps()
     {
         if (!FrameCounter.is_initialized() || !TimeStepNonClipped.is_initialized())
@@ -61,6 +96,7 @@ namespace
         float step = CTimer::ms_fTimeStep;
         float stepNonClipped = *TimeStepNonClipped;
         GameMs += step * 20.0;
+        KeepClock(stepNonClipped);
 
         // Decide on the average, so that the frame times' jitter at a 30 fps limit doesn't switch every frame
         if (step > 0.011f)
@@ -75,18 +111,16 @@ namespace
             }
         }
 
+        WholeMsStep = WholeMs(step, MsCarry);
+        WholeMsStepNonClipped = WholeMs(stepNonClipped, MsCarryNonClipped);
+
         if (!HighRate)
         {
-            WholeMsStep = step;
-            WholeMsStepNonClipped = stepNonClipped;
             Frames30 = Frames30Gated = *FrameCounter;
             Frames30Passed = 1;
             TurnDamping = TurnDampingBase;
             return;
         }
-
-        WholeMsStep = WholeMs(step, MsCarry);
-        WholeMsStepNonClipped = WholeMs(stepNonClipped, MsCarryNonClipped);
 
         Carry30 += step * 20.0f;
         Frames30Passed = uint32_t(Carry30 / FrameMs30);
@@ -255,6 +289,7 @@ public:
             }
             WholeMsStep = CTimer::ms_fTimeStep;
             WholeMsStepNonClipped = *TimeStepNonClipped;
+            Clock = CTimer::m_snTimeInMilliseconds.get_ptr();
             shTimerUpdate = safetyhook::create_inline(timerUpdate.get_first(), TimerUpdate);
 
             injector::WriteMemory(upsideDown.get_first(2), &Frames30Gated, true);

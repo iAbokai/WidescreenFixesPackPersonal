@@ -131,12 +131,40 @@ namespace
         TurnDamping = std::pow(TurnDampingBase, step / FrameStep30);
     }
 
+    // The experiment "exact step" (FusionFix_Frames.txt): when the limiter follows the display, the frame's time step is the
+    // display's interval, as it is for the display, and not what the clock measured (33.3 ms, plus or minus the whole
+    // millisecond of the clock's reading and the frame's start)
+    void ExactStep()
+    {
+        const double wanted = FrameTrace::Scheduled();
+        if (wanted <= 0.0 || !TimeStepNonClipped.is_initialized())
+            return;
+        float& clipped = CTimer::ms_fTimeStep.get();
+        float& nonClipped = TimeStepNonClipped.get();
+        if (std::fabs(nonClipped * 20.0 - wanted) > 3.0 || std::fabs(clipped - nonClipped) > 0.0001f)
+            return;     // a frame that was not on time, a pause or a changed time scale: the game's step stays
+        clipped = nonClipped = static_cast<float>(wanted / 20.0);
+    }
+
     // CTimer::Update, then this frame's steps
     SafetyHookInline shTimerUpdate;
     void __cdecl TimerUpdate()
     {
         shTimerUpdate.unsafe_ccall();
+        if (!FrameTrace::Enabled())
+        {
+            UpdateSteps();
+            return;
+        }
+
+        // The recorder and the experiments of FusionFix_Frames.txt
+        const double at = FrameTrace::Now();
+        const float made = CTimer::ms_fTimeStep;
+        FrameTrace::Keys();
+        if (FrameTrace::Modes() & FrameTrace::ExactStep)
+            ExactStep();
         UpdateSteps();
+        FrameTrace::Begin(at, made, CTimer::ms_fTimeStep, Clock ? *Clock : 0, FrameCounter.is_initialized() ? *FrameCounter : 0, static_cast<float>(ClockCarry));
     }
 
     // The code section of the game

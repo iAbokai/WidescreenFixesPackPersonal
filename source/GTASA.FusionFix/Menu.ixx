@@ -634,6 +634,8 @@ namespace FrameClock
     {
         double vblank = 0.0;
         double period = 0.0;
+        // What the window manager has counted (for the recorder of FusionFix_Frames.txt)
+        unsigned long long refreshes = 0, displayedRefresh = 0, dropped = 0, missed = 0, late = 0;
     };
 
     bool QueryDisplayTiming(DisplayTiming& timing)
@@ -656,6 +658,11 @@ namespace FrameClock
         Now();      // the frequency
         timing.vblank = static_cast<double>(info.qpcVBlank) / Frequency;
         timing.period = static_cast<double>(info.qpcRefreshPeriod) / Frequency;
+        timing.refreshes = info.cRefresh;
+        timing.displayedRefresh = info.cRefreshFrameDisplayed;
+        timing.dropped = info.cFramesDropped;
+        timing.missed = info.cFramesMissed;
+        timing.late = info.cFramesLate;
         return timing.period > 1.0;
     }
 
@@ -798,6 +805,7 @@ public:
         }
 
         double now = FrameClock::Now();
+        const double arrived = now;
         if (cadence)
         {
             const double refresh = display.period;
@@ -850,6 +858,28 @@ public:
             now = WaitUntil(next);
             next += period;
         }
+
+        if (FrameTrace::Enabled())
+        {
+            // For the experiment with the time step: the interval of the next frame, when this one was on time
+            FrameTrace::SetScheduled(cadence && lateness == 0 ? cadence * display.period : 0.0);
+            if (auto record = FrameTrace::Current())
+            {
+                record->arrive = arrived;
+                record->released = now;
+                record->slot = cadence ? slot : next - period;
+                record->vblank = display.vblank;
+                record->period = display.period;
+                record->refresh = display.refreshes;
+                record->displayedRefresh = display.displayedRefresh;
+                record->dropped = display.dropped;
+                record->missed = display.missed;
+                record->late = display.late;
+                record->cadence = cadence;
+                record->lateness = lateness;
+                record->filled = true;
+            }
+        }
         return now;
     }
 };
@@ -892,11 +922,16 @@ static void HookPresent()
 
 bool __cdecl RsEventHandler(RsEvent event, void* data)
 {
+    static bool bMenuWasActive = false;
     if (FrontendMenuManager->m_bMenuActive)
     {
+        if (!bMenuWasActive)
+            FrameTrace::Dump();     // the recorder of FusionFix_Frames.txt, when there is one
+        bMenuWasActive = true;
         presentPacer.Restart();
         return hbRsEventHandler.fun(event, data);
     }
+    bMenuWasActive = false;
 
     static bool bTimerResolutionSet = false;
 
@@ -914,6 +949,14 @@ bool __cdecl RsEventHandler(RsEvent event, void* data)
 
         RsGlobal->maxFPS = static_cast<int32_t>(fFpsLimit);
         presentPacer.Start(fFpsLimit);
+    }
+
+    if (FrameTrace::Enabled())
+    {
+        // The experiment "open gate" (FusionFix_Frames.txt): the game's own wait for 1000 / maxFPS ms is made short
+        const int32_t wanted = (FrameTrace::Modes() & FrameTrace::OpenGate) && fFpsLimit > 0.0f ? 1000 : static_cast<int32_t>(fFpsLimit);
+        if (RsGlobal->maxFPS != wanted)
+            RsGlobal->maxFPS = wanted;
     }
 
     bGameFrame = true;
@@ -941,6 +984,9 @@ public:
     {
         WFP::onInitEvent() += []()
         {
+            FrameTrace::Init();     // looks for FusionFix_Frames.txt, and for the help box's function before it is hooked
+            WFP::onShutdownEvent() += []() { FrameTrace::Dump(); };
+
             // Full screen used the lowest refresh rate of 60 Hz or more for the resolution, which holds the frame rate
             // at 60 wherever the picture is synced to the display: take the highest one instead
             auto pattern = hook::pattern("BD FF FF FF 7F 75 ? BB 16 00 00 00");

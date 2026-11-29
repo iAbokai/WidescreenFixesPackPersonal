@@ -713,8 +713,9 @@ static bool HighResolutionSleep(double ms)
 // few seconds, and again when they come to the next edge. A limit that is a whole number of refreshes (30 on 60 Hz,
 // 60 and 40 on 120 Hz) follows the display's refreshes instead of the clock: each frame is let go in the middle of its
 // refresh interval, as far from both edges as it can be, and every `cadence` refreshes. The other limits, a full screen
-// and the display without timing keep the clock's schedule. A frame that is late starts the schedule again from where it
-// is; a late frame is not made up for. The wait is just before the frame is presented, where the limiters of external tools
+// and the display without timing keep the clock's schedule. A frame that is late is let go at once, never held for the
+// next refresh (a game that can only do 45 frames a second on a limit of 60 stays at 45), and the schedule goes on from
+// the middle before it; a late frame is not made up for. The wait is just before the frame is presented, where the limiters of external tools
 // have theirs, and not before the frame starts (the game's own did, with the frames reaching the screen unevenly because
 // the time a frame's work takes varies)
 class PresentPacer
@@ -792,18 +793,33 @@ public:
             const double start = display.vblank;
             // The middle of the refresh interval that is nearest to t
             auto middle = [&](double t) { return start + (std::round((t - start) / refresh - 0.5) + 0.5) * refresh; };
-            double target = 0.0;
-            if (slot > 0.0)
+            if (slot <= 0.0)
+            {
+                // The first frame: the first middle that is not past
+                const double target = start + (std::ceil((now - LateTolerance - start) / refresh - 0.5) + 0.5) * refresh;
+                now = WaitUntil(target);
+                slot = target;
+            }
+            else
             {
                 // The next slot, moved a little at a time to where the display's refreshes really are
-                target = slot + cadence * refresh;
+                double target = slot + cadence * refresh;
                 const double error = middle(target) - target;
                 target += std::fabs(error) > 2.0 ? error : std::clamp(error, -0.15, 0.15);
+                if (now - target > 0.3 * refresh)
+                {
+                    // Late: the frame goes now, with no wait for the next refresh (that would hold a frame that is
+                    // ready, and a game that renders 45 frames a second on a limit of 60 would show 30). The schedule
+                    // goes on from the last middle that is not after it, so that the next frame is late too if it
+                    // takes as long, and on time if it is quicker
+                    slot = start + (std::floor((now - start) / refresh - 0.5) + 0.5) * refresh;
+                }
+                else
+                {
+                    now = WaitUntil(target);
+                    slot = target;
+                }
             }
-            if (slot <= 0.0 || now - target > 0.3 * refresh)
-                target = start + (std::ceil((now - LateTolerance - start) / refresh - 0.5) + 0.5) * refresh;    // the first middle that is not past
-            now = WaitUntil(target);
-            slot = target;
         }
         else
         {

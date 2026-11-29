@@ -1086,528 +1086,63 @@ export namespace FixOptions
     }
 }
 
-// Diagnostic log for the freeze after applying an MSAA level on Anti Aliasing (FusionFix_MSAA.log in the game's folder).
-// It is off unless a file named FusionFix_Diagnostics.txt (it may be empty) is in the game's folder, and it patches no code
-// and hooks nothing: the version before had a hook on the device's Reset and others inside the game's function that applies
-// the level, exactly where other plugins (Proper Streaming, the windowed mode plugin) have theirs. It writes the state of the
-// device and of its Reset entry when something changes: the level in the game, the cooperative level of the device (lost,
-// waiting for a Reset), who owns the Reset entry of the device's table, the device itself, and whether the window is in the
-// foreground. The debug registers of the processor watch four places and note who writes to them (the module and the
-// address of the instruction, and the code that called it): the Reset and the Present entries of the device's table, the
-// table pointer of the device, and the game's pointer to the device. Proper Streaming's hook on the Reset entry was found
-// gone before the device was lost, and this is to see who took it away. If the file has the word "repatch" in it, the Reset
-// entry is put back to the one that was found first (when it was not Windows') before each Reset, to see if the Reset then
-// succeeds.
-namespace MsaaLog
+// Proper Streaming hooks IDirect3DDevice9::Reset by writing its own function over the Reset entry of the device's function
+// table, to let go of its resources before the Reset. The table is d3d9's and it writes its own entries back whenever D3DX
+// creates an effect (the post-processing and the transparent menu do it after every Reset), so a Reset that the game made
+// after one ran without that hook: Proper Streaming's resources stayed alive, the Reset failed and the game tried it again
+// every frame, with the picture frozen. The Reset entry of another module is remembered and put back when d3d9 has taken it
+// away, in the next frame and again right before a Reset
+namespace ResetHook
 {
-    FILE* Out = nullptr;
-    uint32_t* GameLevel = nullptr;      // the MSAA level in use
-    uint32_t* GameMaxLevel = nullptr;   // the highest level the device offers
-    uint32_t* GameFlags = nullptr;      // bit 0: exclusive (full screen)
-    void* ResetEntry = nullptr;
-    void* PresentEntry = nullptr;
-    uint32_t LastLevel = ~0u;
-    HRESULT LastCooperative = D3D_OK;
-    DWORD NextPoll = 0, NextStuck = 0, NextApply = 0, LastPollTime = 0;
-    unsigned StuckLines = 0;
-    IDirect3DDevice9* LastDevice = nullptr;
-    void** LastTable = nullptr;
-    int LastForeground = -1;
-    void* Hook16 = nullptr;             // the Reset entry of the table when it was not Windows' (Proper Streaming's)
-    bool Repatch = false;
+    constexpr size_t ResetEntry = 16;   // IDirect3DDevice9::Reset in the table
 
-    bool Wanted()
-    {
-        char path[MAX_PATH]{};
-        GetModuleFileNameA(nullptr, path, MAX_PATH);
-        if (auto slash = strrchr(path, '\\'))
-            slash[1] = 0;
-        strcat_s(path, "FusionFix_Diagnostics.txt");
-        return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
-    }
+    void** Table = nullptr;             // the table of the device the entries below belong to
+    void* Own = nullptr;                // the Reset entry that is d3d9's
+    void* Hook = nullptr;               // the Reset entry that is another module's
 
-    void Write(const char* format, ...)
+    bool InD3D9(void* address)
     {
-        if (!Out)
-        {
-            char path[MAX_PATH]{};
-            GetModuleFileNameA(nullptr, path, MAX_PATH);
-            if (auto slash = strrchr(path, '\\'))
-                slash[1] = 0;
-            strcat_s(path, "FusionFix_MSAA.log");
-            fopen_s(&Out, path, "a");
-            if (Out && ftell(Out) > 512 * 1024)
-            {
-                fclose(Out);
-                fopen_s(&Out, path, "w");
-            }
-            if (!Out)
-                return;
-            fprintf(Out, "---- session (FusionFix MSAA log, passive) ----\n");
-        }
-        char text[1536];
-        va_list args;
-        va_start(args, format);
-        vsnprintf(text, sizeof(text), format, args);
-        va_end(args);
-        fprintf(Out, "[%10lu] %s\n", GetTickCount(), text);
-        fflush(Out);
-    }
-
-    const char* Hr(HRESULT hr)
-    {
-        switch (hr)
-        {
-        case D3D_OK: return "OK";
-        case D3DERR_DEVICELOST: return "DEVICELOST";
-        case D3DERR_DEVICENOTRESET: return "DEVICENOTRESET";
-        case D3DERR_INVALIDCALL: return "INVALIDCALL";
-        case D3DERR_OUTOFVIDEOMEMORY: return "OUTOFVIDEOMEMORY";
-        case D3DERR_DRIVERINTERNALERROR: return "DRIVERINTERNALERROR";
-        case D3DERR_NOTAVAILABLE: return "NOTAVAILABLE";
-        case D3DERR_WASSTILLDRAWING: return "WASSTILLDRAWING";
-        case E_OUTOFMEMORY: return "E_OUTOFMEMORY";
-        default: return "?";
-        }
-    }
-
-    IDirect3DDevice9* Device()
-    {
-        try
-        {
-            return pD3D9Device.is_initialized() ? pD3D9Device.get() : nullptr;
-        }
-        catch (...)
-        {
-            return nullptr;
-        }
-    }
-
-    void WriteParams(const char* what, const D3DPRESENT_PARAMETERS& pp)
-    {
-        Write("%s: windowed=%d %ux%u fmt=%d backbuffers=%u msaa=%d quality=%lu swap=%d flags=0x%lX depth=%d/%d refresh=%u interval=0x%X window=%p",
-            what, pp.Windowed, pp.BackBufferWidth, pp.BackBufferHeight, int(pp.BackBufferFormat), pp.BackBufferCount,
-            int(pp.MultiSampleType), pp.MultiSampleQuality, int(pp.SwapEffect), pp.Flags, pp.EnableAutoDepthStencil,
-            int(pp.AutoDepthStencilFormat), pp.FullScreen_RefreshRateInHz, pp.PresentationInterval, pp.hDeviceWindow);
-    }
-
-    void Dump(const char* when)
-    {
-        auto device = Device();
-        if (!device)
-        {
-            Write("%s: no device", when);
-            return;
-        }
-        const HRESULT cooperative = device->TestCooperativeLevel();
-        Write("%s: cooperative level %s (0x%08lX) | game: msaa=%lu max=%lu flags=0x%lX", when, Hr(cooperative), static_cast<unsigned long>(cooperative),
-            GameLevel ? *GameLevel : 0ul, GameMaxLevel ? *GameMaxLevel : 0ul, GameFlags ? *GameFlags : 0ul);
-        IDirect3DSwapChain9* chain = nullptr;
-        D3DPRESENT_PARAMETERS pp{};
-        if (SUCCEEDED(device->GetSwapChain(0, &chain)) && chain)
-        {
-            if (SUCCEEDED(chain->GetPresentParameters(&pp)))
-                WriteParams("  swap chain", pp);
-            chain->Release();
-        }
-        D3DDEVICE_CREATION_PARAMETERS creation{};
-        if (SUCCEEDED(device->GetCreationParameters(&creation)) && creation.hFocusWindow)
-        {
-            RECT rect{};
-            GetWindowRect(creation.hFocusWindow, &rect);
-            Write("  window %p: style=0x%08lX exstyle=0x%08lX rect=%ld,%ld,%ld,%ld iconic=%d foreground=%d", creation.hFocusWindow,
-                static_cast<unsigned long>(GetWindowLongW(creation.hFocusWindow, GWL_STYLE)),
-                static_cast<unsigned long>(GetWindowLongW(creation.hFocusWindow, GWL_EXSTYLE)),
-                rect.left, rect.top, rect.right, rect.bottom, IsIconic(creation.hFocusWindow),
-                GetForegroundWindow() == creation.hFocusWindow);
-        }
-    }
-
-    std::string ModuleOf(void* address)
-    {
-        char path[MAX_PATH]{};
         HMODULE module = nullptr;
-        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(address), &module))
-            GetModuleFileNameA(module, path, MAX_PATH);
-        return path;
+        return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCWSTR>(address), &module) && module && module == GetModuleHandleW(L"d3d9.dll");
     }
 
-    // Where an entry of the device's table points: the module and the first bytes of the code there (a jump means that
-    // something else has patched it)
-    void DescribeEntry(const char* what, void* entry)
+    // Each frame it only compares the entry with the two it knows. A new one is told apart by the module it is in, which
+    // happens when a plugin hooks Reset or d3d9 takes the hook away, not every frame
+    void Look()
     {
-        char bytes[16 * 3 + 1]{};
-        if (!IsBadReadPtr(entry, 16))
-        {
-            for (size_t i = 0; i < 16; ++i)
-                snprintf(bytes + i * 3, 4, "%02X ", static_cast<const uint8_t*>(entry)[i]);
-        }
-        Write("%s: %p in %s | %s", what, entry, ModuleOf(entry).c_str(), bytes);
-    }
-
-    // The modules that are not Windows', to see what else is in the game
-    void ListModules()
-    {
-        wchar_t windows[MAX_PATH]{};
-        GetWindowsDirectoryW(windows, MAX_PATH);
-        HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, 0);
-        if (snapshot == INVALID_HANDLE_VALUE)
+        if (!pD3D9Device.is_initialized())
             return;
-        MODULEENTRY32W entry{};
-        entry.dwSize = sizeof(entry);
-        for (bool more = Module32FirstW(snapshot, &entry); more; more = Module32NextW(snapshot, &entry))
-        {
-            if (_wcsnicmp(entry.szExePath, windows, wcslen(windows)) != 0)
-                Write("module %p %ls", entry.modBaseAddr, entry.szExePath);
-        }
-        CloseHandle(snapshot);
-    }
-
-    // The module and the place in it of an address, like "d3d9.dll+0x1234"
-    std::string Where(uintptr_t address)
-    {
-        char path[MAX_PATH]{};
-        HMODULE module = nullptr;
-        char text[MAX_PATH + 24];
-        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(address), &module)
-            && GetModuleFileNameA(module, path, MAX_PATH))
-        {
-            const char* name = strrchr(path, '\\');
-            snprintf(text, sizeof(text), "%s+0x%X", name ? name + 1 : path, unsigned(address - reinterpret_cast<uintptr_t>(module)));
-        }
-        else
-            snprintf(text, sizeof(text), "%08X (no module)", unsigned(address));
-        return text;
-    }
-
-    bool IsSystemModule(void* address)
-    {
-        char windows[MAX_PATH]{};
-        GetWindowsDirectoryA(windows, MAX_PATH);
-        return _strnicmp(ModuleOf(address).c_str(), windows, strlen(windows)) == 0;
-    }
-
-    // Whether the diagnostics file has the word in it
-    bool FileSays(const char* word)
-    {
-        char path[MAX_PATH]{};
-        GetModuleFileNameA(nullptr, path, MAX_PATH);
-        if (auto slash = strrchr(path, '\\'))
-            slash[1] = 0;
-        strcat_s(path, "FusionFix_Diagnostics.txt");
-        FILE* file = nullptr;
-        char text[513]{};
-        if (fopen_s(&file, path, "rb") == 0 && file)
-        {
-            const size_t read = fread(text, 1, 512, file);
-            text[read] = 0;
-            fclose(file);
-        }
-        for (char* c = text; *c; ++c)
-            *c = static_cast<char>(tolower(static_cast<unsigned char>(*c)));
-        return strstr(text, word) != nullptr;
-    }
-
-    // The writes seen by the debug registers
-    struct WatchEvent
-    {
-        volatile LONG done;
-        DWORD time, thread, hit, eip;
-        uint32_t value;
-        uint32_t stack[24];
-    };
-    constexpr LONG MaxEvents = 24;
-    WatchEvent Events[MaxEvents]{};
-    volatile LONG EventCount = 0;
-    LONG EventsWritten = 0;
-    void* Watched[4]{};                 // Reset entry, table pointer of the device, the game's pointer to the device, Present entry
-    DWORD AppliedThreads[512]{};
-    unsigned AppliedCount = 0;
-    bool Watching = false;
-
-    // Runs on the thread that wrote: the processor stops it right after the write
-    LONG CALLBACK Watcher(EXCEPTION_POINTERS* info)
-    {
-        if (info->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP)
-            return EXCEPTION_CONTINUE_SEARCH;
-        CONTEXT* context = info->ContextRecord;
-        const DWORD hit = context->Dr6 & 0xF;
-        if (!hit)
-            return EXCEPTION_CONTINUE_SEARCH;
-        const LONG slot = InterlockedIncrement(&EventCount) - 1;
-        if (slot < MaxEvents)
-        {
-            WatchEvent& event = Events[slot];
-            event.time = GetTickCount();
-            event.thread = GetCurrentThreadId();
-            event.hit = hit;
-            event.eip = context->Eip;
-            event.value = 0;
-            for (int i = 0; i < 4; ++i)
-            {
-                if (((hit >> i) & 1) && Watched[i])
-                    event.value = *static_cast<uint32_t*>(Watched[i]);
-            }
-            const uint32_t* stack = reinterpret_cast<const uint32_t*>(context->Esp);
-            for (int i = 0; i < 24; ++i)
-                event.stack[i] = IsBadReadPtr(stack + i, 4) ? 0 : stack[i];
-            event.done = 1;
-        }
-        context->Dr6 = 0;
-        return EXCEPTION_CONTINUE_EXECUTION;
-    }
-
-    // Sets the debug registers of the threads that have not got them yet. It runs on a thread of its own, since a thread
-    // can't well set its own, and it does nothing but the two calls between stopping a thread and starting it again
-    DWORD WINAPI ApplyWatches(void*)
-    {
-        const DWORD self = GetCurrentThreadId();
-        const DWORD process = GetCurrentProcessId();
-        HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-        if (snapshot == INVALID_HANDLE_VALUE)
-            return 1;
-        THREADENTRY32 entry{};
-        entry.dwSize = sizeof(entry);
-        for (bool more = Thread32First(snapshot, &entry); more; more = Thread32Next(snapshot, &entry))
-        {
-            if (entry.th32OwnerProcessID != process || entry.th32ThreadID == self || AppliedCount >= 512)
-                continue;
-            bool known = false;
-            for (unsigned i = 0; i < AppliedCount; ++i)
-                known = known || AppliedThreads[i] == entry.th32ThreadID;
-            if (known)
-                continue;
-            HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, entry.th32ThreadID);
-            if (!thread)
-                continue;
-            bool done = false;
-            if (SuspendThread(thread) != static_cast<DWORD>(-1))
-            {
-                CONTEXT context{};
-                context.ContextFlags = CONTEXT_DEBUG_REGISTERS;
-                if (GetThreadContext(thread, &context))
-                {
-                    context.Dr0 = reinterpret_cast<DWORD>(Watched[0]);
-                    context.Dr1 = reinterpret_cast<DWORD>(Watched[1]);
-                    context.Dr2 = reinterpret_cast<DWORD>(Watched[2]);
-                    context.Dr3 = reinterpret_cast<DWORD>(Watched[3]);
-                    context.Dr6 = 0;
-                    context.Dr7 = 0xDDDD0055;       // the four, for writes, four bytes each
-                    done = SetThreadContext(thread, &context) != 0;
-                }
-                ResumeThread(thread);
-            }
-            CloseHandle(thread);
-            if (done)
-                AppliedThreads[AppliedCount++] = entry.th32ThreadID;
-        }
-        CloseHandle(snapshot);
-        return 0;
-    }
-
-    void ApplyToThreads()
-    {
-        if (HANDLE helper = CreateThread(nullptr, 0, ApplyWatches, nullptr, 0, nullptr))
-        {
-            WaitForSingleObject(helper, 5000);
-            CloseHandle(helper);
-        }
-    }
-
-    void StartWatching(IDirect3DDevice9* device)
-    {
-        auto table = *reinterpret_cast<void***>(device);
-        Watched[0] = &table[16];
-        Watched[1] = device;
-        Watched[2] = pD3D9Device.get_ptr();
-        Watched[3] = &table[17];
-        AddVectoredExceptionHandler(1, Watcher);
-        ApplyToThreads();
-        Write("watching writes to the Reset entry (%p), the table pointer of the device (%p), the game's pointer to the device (%p) and the Present entry (%p) on %u threads",
-            Watched[0], Watched[1], Watched[2], Watched[3], AppliedCount);
-        Watching = true;
-    }
-
-    std::string CallsFrom(const uint32_t* stack, size_t count)
-    {
-        std::string calls;
-        unsigned shown = 0;
-        for (size_t i = 0; i < count && shown < 10; ++i)
-        {
-            MEMORY_BASIC_INFORMATION info{};
-            if (!stack[i] || !VirtualQuery(reinterpret_cast<void*>(static_cast<uintptr_t>(stack[i])), &info, sizeof(info)))
-                continue;
-            if (!(info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
-                continue;
-            calls += ' ';
-            calls += Where(stack[i]);
-            ++shown;
-        }
-        return calls;
-    }
-
-    void FlushEvents()
-    {
-        static const char* const names[4] = { "the Reset entry", "the table pointer of the device", "the game's pointer to the device", "the Present entry" };
-        const LONG count = EventCount;
-        const LONG total = (std::min)(count, MaxEvents);
-        while (EventsWritten < total && Events[EventsWritten].done)
-        {
-            const WatchEvent& event = Events[EventsWritten++];
-            std::string which;
-            for (int i = 0; i < 4; ++i)
-            {
-                if ((event.hit >> i) & 1)
-                    which += std::string(which.empty() ? "" : " and ") + names[i];
-            }
-            Write("WRITE to %s: now %08X (%s) | by thread %lu at %s | the stack:%s", which.c_str(), event.value,
-                Where(event.value).c_str(), event.thread, Where(event.eip).c_str(), CallsFrom(event.stack, 24).c_str());
-        }
-        if (count > MaxEvents && EventsWritten == MaxEvents)
-        {
-            ++EventsWritten;
-            Write("(more writes than the log keeps)");
-        }
-    }
-
-    // The experiment: the hook of the other module back in the table before a Reset
-    void PutHookBack()
-    {
-        auto device = Device();
-        if (!device || !Hook16)
-            return;
-        auto table = *reinterpret_cast<void***>(device);
-        if (table[16] == Hook16 || !IsSystemModule(table[16]))
-            return;
-        Write("putting the Reset entry back to %p (%s): the table had %p (%s)", Hook16, Where(reinterpret_cast<uintptr_t>(Hook16)).c_str(),
-            table[16], Where(reinterpret_cast<uintptr_t>(table[16])).c_str());
-        injector::WriteMemory(&table[16], Hook16, true);
-    }
-
-    // Looks at the device a few times a second: nothing is hooked, so it can't be seen inside the game's function itself,
-    // only what is left when it returns
-    void Poll()
-    {
-        FlushEvents();
-        const DWORD now = GetTickCount();
-        if (int(now - NextPoll) < 0)
-            return;
-        NextPoll = now + 100;
-        if (LastPollTime && now - LastPollTime > 1500)
-            Write("(the game did not look at the device for %lu ms)", static_cast<unsigned long>(now - LastPollTime));
-        LastPollTime = now;
-
-        auto device = Device();
+        IDirect3DDevice9* device = pD3D9Device.get();
         if (!device)
             return;
-        auto table = *reinterpret_cast<void***>(device);
-        if (device != LastDevice || table != LastTable)
+        void** table = *reinterpret_cast<void***>(device);
+        if (!table)
+            return;
+        if (table != Table)
         {
-            if (LastDevice)
-                Write("the device changed: %p (table %p) -> %p (table %p)", LastDevice, LastTable, device, table);
-            LastDevice = device;
-            LastTable = table;
-            if (Watching)
-            {
-                Watched[0] = &table[16];
-                Watched[1] = device;
-                Watched[3] = &table[17];
-                AppliedCount = 0;
-                ApplyToThreads();
-            }
+            Table = table;
+            Own = Hook = nullptr;
         }
-        if (Watching && int(now - NextApply) >= 0)
+        void* entry = table[ResetEntry];
+        if (entry != Own && entry != Hook)
         {
-            NextApply = now + 1000;
-            ApplyToThreads();       // the threads that began meanwhile
+            if (InD3D9(entry))
+                Own = entry;
+            else
+                Hook = entry;
         }
-        D3DDEVICE_CREATION_PARAMETERS creation{};
-        if (SUCCEEDED(device->GetCreationParameters(&creation)))
-        {
-            const int foreground = GetForegroundWindow() == creation.hFocusWindow;
-            if (foreground != LastForeground)
-            {
-                LastForeground = foreground;
-                Write("the game's window is %s the foreground", foreground ? "in" : "not in");
-            }
-        }
-        if (table[16] != ResetEntry)
-        {
-            ResetEntry = table[16];
-            DescribeEntry("IDirect3DDevice9::Reset entry", ResetEntry);
-            if (!IsSystemModule(ResetEntry))
-                Hook16 = ResetEntry;
-        }
-        if (table[17] != PresentEntry)
-        {
-            PresentEntry = table[17];
-            DescribeEntry("IDirect3DDevice9::Present entry", PresentEntry);
-        }
-        const uint32_t level = GameLevel ? *GameLevel : 0;
-        if (level != LastLevel)
-        {
-            Write("MSAA level in the game: %ld -> %lu", LastLevel == ~0u ? -1l : static_cast<long>(LastLevel), static_cast<unsigned long>(level));
-            LastLevel = level;
-            Dump("after the level changed");
-        }
-        const HRESULT cooperative = device->TestCooperativeLevel();
-        if (cooperative != LastCooperative)
-        {
-            LastCooperative = cooperative;
-            StuckLines = 0;
-            NextStuck = now + 1000;
-            Dump("the cooperative level changed");
-            if (cooperative != D3D_OK)
-                DescribeEntry("  Reset entry now", table[16]);
-        }
-        else if (cooperative != D3D_OK && StuckLines < 6 && int(now - NextStuck) >= 0)
-        {
-            ++StuckLines;
-            NextStuck = now + 2000;
-            Dump("the device is still not reset");
-        }
+        if (Hook && entry != Hook)
+            injector::WriteMemory(&table[ResetEntry], Hook, true);
     }
 
     void Install()
     {
-        if (!Wanted())
-            return;
-        ListModules();
-        auto change = hook::pattern("A1 ? ? ? ? 83 EC 38 85 C0 53 55 56 57 0F 84");
-        if (!change.empty())
-        {
-            // Only read: the addresses of the game's variables, each checked against the code that is really there
-            auto function = change.get_first<uint8_t>();
-            auto global = [&](int offset, uint8_t second) -> uint32_t*
-            {
-                return function[offset] == 0x8B && function[offset + 1] == second ? *reinterpret_cast<uint32_t**>(function + offset + 2) : nullptr;
-            };
-            GameLevel = global(0x14, 0x15);
-            GameMaxLevel = global(0x3C, 0x0D);
-            GameFlags = global(0x64, 0x35);
-        }
-        Repatch = FileSays("repatch");
-        Write("diagnostics: repatch %s", Repatch ? "on" : "off");
-        WFP::onBeforeReset() += []()
-        {
-            if (Repatch)
-                PutHookBack();
-            // The game repeats it every frame while the device is lost
-            static unsigned count = 0;
-            if (++count <= 5 || count % 1000 == 0)
-                Write("the fix releases its Direct3D resources for a Reset (#%u)", count);
-            Poll();
-        };
-        WFP::onGameProcessEvent() += Poll;
-        Dump("start");
-        if (auto device = Device())
-        {
-            LastDevice = device;
-            LastTable = *reinterpret_cast<void***>(device);
-            StartWatching(device);
-        }
+        WFP::onGameProcessEvent() += Look;
+        WFP::onBeforeReset() += Look;
     }
 }
+
 
 class OptionsInit
 {
@@ -1718,7 +1253,7 @@ public:
                     Wheel.oldButtons = *match.get<uint8_t*>(10);
             }
 
-            MsaaLog::Install();
+            ResetHook::Install();
             bReady = true;
         };
     }

@@ -728,7 +728,10 @@ static bool HighResolutionSleep(double ms)
 // 30 frames a second when it can do 40, or 20 when it can do 27: its frames are let go at once, and the schedule goes on
 // from the middle before them. A late frame is not made up for. The wait is just before the frame is presented, where the limiters of external tools
 // have theirs, and not before the frame starts (the game's own did, with the frames reaching the screen unevenly because
-// the time a frame's work takes varies)
+// the time a frame's work takes varies). The limiter also tells the game's timer how long a frame is on the display (the
+// frames of 30 fps and less take its step from it, see HighFPS): the step the game measures, 33.3 ms plus or minus a
+// fraction of a millisecond that depends on the frame's start, makes a dance's animation stutter even when the frames are
+// shown at a perfect pace
 class PresentPacer
 {
     double fps = 0.0;
@@ -772,19 +775,24 @@ public:
         next = slot = 0.0;
         locked = 0;
         lateness = 0;
+        FrameSync::Interval() = 0.0;
     }
 
     void Restart()
     {
         next = slot = 0.0;
         lateness = 0;
+        FrameSync::Interval() = 0.0;
     }
 
     // Returns when the frame was let go
     double Wait(IDirect3DDevice9* device)
     {
         if (period <= 0.0)
+        {
+            FrameSync::Interval() = 0.0;
             return FrameClock::Now();
+        }
 
         FrameClock::DisplayTiming display;
         const bool known = device && FrameClock::IsWindowed(device) && FrameClock::QueryDisplayTiming(display);
@@ -859,10 +867,11 @@ public:
             next += period;
         }
 
+        // The game's timer sets its time step to this when the frame was on time (HighFPS)
+        FrameSync::Interval() = cadence && lateness == 0 ? cadence * display.period : 0.0;
+
         if (FrameTrace::Enabled())
         {
-            // For the experiment with the time step: the interval of the next frame, when this one was on time
-            FrameTrace::SetScheduled(cadence && lateness == 0 ? cadence * display.period : 0.0);
             if (auto record = FrameTrace::Current())
             {
                 record->arrive = arrived;
@@ -951,14 +960,6 @@ bool __cdecl RsEventHandler(RsEvent event, void* data)
         presentPacer.Start(fFpsLimit);
     }
 
-    if (FrameTrace::Enabled())
-    {
-        // The experiment "open gate" (FusionFix_Frames.txt): the game's own wait for 1000 / maxFPS ms is made short
-        const int32_t wanted = (FrameTrace::Modes() & FrameTrace::OpenGate) && fFpsLimit > 0.0f ? 1000 : static_cast<int32_t>(fFpsLimit);
-        if (RsGlobal->maxFPS != wanted)
-            RsGlobal->maxFPS = wanted;
-    }
-
     bGameFrame = true;
     bFrameLimited = false;
     const bool result = hbRsEventHandler.fun(event, data);
@@ -984,7 +985,7 @@ public:
     {
         WFP::onInitEvent() += []()
         {
-            FrameTrace::Init();     // looks for FusionFix_Frames.txt, and for the help box's function before it is hooked
+            FrameTrace::Init();     // looks for FusionFix_Frames.txt
             WFP::onShutdownEvent() += []() { FrameTrace::Dump(); };
 
             // Full screen used the lowest refresh rate of 60 Hz or more for the resolution, which holds the frame rate

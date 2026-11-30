@@ -31,24 +31,26 @@ export namespace CTimer
     });
 }
 
-// The recorder of the frames and the two experiments for the dancing stutter at 30 fps. All of it is off unless a file named
+// What the limiter that follows the display (Menu) tells the game's timer (HighFPS): the interval in milliseconds between
+// this frame and the last on the display, when the limiter sets it (the frames are let go one every few refreshes and on
+// time), and 0 when it does not
+export namespace FrameSync
+{
+    double& Interval()
+    {
+        static double ms = 0.0;
+        return ms;
+    }
+}
+
+// The recorder of the frames, for finding out what the game does when something looks wrong. It is off unless a file named
 // FusionFix_Frames.txt is next to the game's executable (looked for once, when the game starts; the file can be empty).
 // Then every frame is kept in memory (the last 36000: 20 minutes at 30 fps), with nothing written until it is asked for, so
 // that the recording does not disturb the frames: the time CTimer::Update was made, the time step and clock of the game,
 // when the frame came to the limiter and when it was let go, and what the window manager says about the display. The
 // records are written to FusionFix_Frames.csv when the pause menu opens, when the game ends and on Ctrl+Shift+F12.
-// Ctrl+Shift+F9 and Ctrl+Shift+F10 switch the experiments on and off while the game runs (a text in the game's help box
-// says which):
-//   exact step: the game's time step is the display's interval (two refreshes at 30 fps, 33.333 ms) and not what the
-//               clock measured, which is 33.3 plus or minus a millisecond whose size is the frame's work
-//   open gate:  the game's own wait of 1000 / maxFPS ms for the frame to start, which counts whole milliseconds (33 at
-//               30 fps, and so a frame of 33.3 ms is held for the clock's next millisecond), is made short; the limiter
-//               still waits for the frame at the end
 export namespace FrameTrace
 {
-    constexpr int ExactStep = 1;
-    constexpr int OpenGate = 2;
-
     struct Record
     {
         double update = 0.0;                // when CTimer::Update was made (ms, from the performance counter)
@@ -69,7 +71,6 @@ export namespace FrameTrace
         unsigned long long late = 0;
         int cadence = 0;                    // refreshes a frame, 0 when the limiter follows the clock
         int lateness = 0;                   // how much the game has been late
-        int modes = 0;                      // the experiments that were on
         bool filled = false;                // the limiter has written its part
     };
 
@@ -77,13 +78,10 @@ export namespace FrameTrace
     {
         bool on = false;
         bool initialised = false;
-        int modes = 0;
-        double scheduled = 0.0;
         double frequency = 0.0;
         std::vector<Record> ring;
         size_t next = 0;
         size_t count = 0;
-        void (__cdecl* help)(const char*, bool, bool, bool) = nullptr;  // CHud::SetHelpMessage
     };
 
     State& Get()
@@ -95,7 +93,6 @@ export namespace FrameTrace
     constexpr size_t Capacity = 36000;
 
     bool Enabled() { return Get().on; }
-    int Modes() { return Get().modes; }
 
     // The time in milliseconds
     double Now()
@@ -112,7 +109,7 @@ export namespace FrameTrace
         return static_cast<double>(counter.QuadPart) / s.frequency;
     }
 
-    // At the start of the game, before the other plugins hook the help box's function
+    // At the start of the game
     void Init()
     {
         State& s = Get();
@@ -128,20 +125,7 @@ export namespace FrameTrace
             return;
         s.ring.assign(Capacity, Record{});
         s.on = true;
-        try
-        {
-            auto help = hook::pattern("A0 ? ? ? ? 84 C0 0F 85 4F");
-            if (help.size())
-                s.help = reinterpret_cast<decltype(s.help)>(help.get_first());
-        }
-        catch (...)
-        {
-        }
     }
-
-    // What the limiter says the interval of the next frame is on the display (0: the limiter does not know)
-    void SetScheduled(double ms) { Get().scheduled = ms; }
-    double Scheduled() { return Get().scheduled; }
 
     // A frame's start: CTimer::Update and the game's steps are done
     void Begin(double update, float stepGame, float step, uint32_t clock, uint32_t counter, float carry)
@@ -157,7 +141,6 @@ export namespace FrameTrace
         r.clock = clock;
         r.counter = counter;
         r.carry = carry;
-        r.modes = s.modes;
         s.next = (s.next + 1) % s.ring.size();
         s.count = std::min(s.count + 1, s.ring.size());
     }
@@ -185,66 +168,31 @@ export namespace FrameTrace
         FILE* out = nullptr;
         if (fopen_s(&out, path, "w") || !out)
             return;
-        fprintf(out, "n,update_ms,step,step_game,clock,counter,carry,arrive_ms,released_ms,slot_ms,vblank_ms,period_ms,refresh,displayed_refresh,dropped,missed,late,cadence,lateness,modes\n");
+        fprintf(out, "n,update_ms,step,step_game,clock,counter,carry,arrive_ms,released_ms,slot_ms,vblank_ms,period_ms,refresh,displayed_refresh,dropped,missed,late,cadence,lateness\n");
         const size_t first = (s.next + s.ring.size() - s.count) % s.ring.size();
         const double origin = s.ring[first].update;
         auto relative = [&](double t) { return t > 0.0 ? t - origin : 0.0; };
         for (size_t i = 0; i < s.count; ++i)
         {
             const Record& r = s.ring[(first + i) % s.ring.size()];
-            fprintf(out, "%zu,%.3f,%.5f,%.5f,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%llu,%llu,%llu,%llu,%llu,%d,%d,%d\n",
+            fprintf(out, "%zu,%.3f,%.5f,%.5f,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%llu,%llu,%llu,%llu,%llu,%d,%d\n",
                 i, r.update - origin, r.step, r.stepGame, r.clock, r.counter, r.carry, relative(r.arrive), relative(r.released), relative(r.slot),
-                relative(r.vblank), r.period, r.refresh, r.displayedRefresh, r.dropped, r.missed, r.late, r.cadence, r.lateness, r.modes);
+                relative(r.vblank), r.period, r.refresh, r.displayedRefresh, r.dropped, r.missed, r.late, r.cadence, r.lateness);
         }
         fclose(out);
     }
 
-    // A line in the game's help box
-    void Say(const char* text)
-    {
-        State& s = Get();
-        if (s.help)
-        {
-            static char buffer[64];
-            strcpy_s(buffer, text);
-            s.help(buffer, false, false, false);
-        }
-        else
-            MessageBeep(MB_OK);
-    }
-
-    // Ctrl+Shift+F9 and F10 switch the experiments, F12 writes the records; once a frame
+    // Ctrl+Shift+F12 writes the records; once a frame
     void Keys()
     {
-        static bool held[3]{};
-        static const int keys[3] = { VK_F9, VK_F10, VK_F12 };
-        State& s = Get();
+        static bool held = false;
         DWORD process = 0;
         if (HWND foreground = GetForegroundWindow())
             GetWindowThreadProcessId(foreground, &process);
-        const bool active = process == GetCurrentProcessId() && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000);
-        for (int i = 0; i < 3; ++i)
-        {
-            const bool down = active && (GetAsyncKeyState(keys[i]) & 0x8000);
-            if (down && !held[i])
-            {
-                if (i == 0)
-                {
-                    s.modes ^= ExactStep;
-                    Say((s.modes & ExactStep) ? "FF EXACT STEP ON" : "FF EXACT STEP OFF");
-                }
-                else if (i == 1)
-                {
-                    s.modes ^= OpenGate;
-                    Say((s.modes & OpenGate) ? "FF OPEN GATE ON" : "FF OPEN GATE OFF");
-                }
-                else
-                {
-                    Dump();
-                    Say("FF FRAMES WRITTEN");
-                }
-            }
-            held[i] = down;
-        }
+        const bool down = process == GetCurrentProcessId() && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000)
+            && (GetAsyncKeyState(VK_F12) & 0x8000);
+        if (down && !held)
+            Dump();
+        held = down;
     }
 }

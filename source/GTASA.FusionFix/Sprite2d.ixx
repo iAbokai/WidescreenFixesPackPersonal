@@ -266,6 +266,13 @@ static inline int8_t GetTopCutsceneBorderHeightForHelpText()
     return (int8_t)offset;
 }
 
+// The two backgrounds drawn in a 4:3 frame. Called for every textured 2D sprite: the first letter rules most of them out
+// before any string compare (the same result as comparing the whole name)
+static inline bool IsPillarbox43Texture(const char* name)
+{
+    return (name[0] == 't' && strcmp(name, "tvcorn") == 0) || (name[0] == 'b' && strcmp(name, "backbet") == 0);
+}
+
 SafetyHookInline shDraw1 = {};
 void __fastcall Draw1(CSprite2d* sprite2d, void* edx, CRect* rect, CRGBA* col)
 {
@@ -277,9 +284,7 @@ void __fastcall Draw1(CSprite2d* sprite2d, void* edx, CRect* rect, CRGBA* col)
     g_hasTexture = sprite2d->m_pTexture != nullptr;
     g_alpha = reinterpret_cast<uint8_t*>(col)[3];
 
-    bool needsPillarbox43 = g_hasTexture && sprite2d->m_pTexture->name
-        && (std::string_view(sprite2d->m_pTexture->name) == "tvcorn" ||
-            std::string_view(sprite2d->m_pTexture->name) == "backbet");
+    bool needsPillarbox43 = g_hasTexture && IsPillarbox43Texture(sprite2d->m_pTexture->name);
 
     if (needsPillarbox43)
         DrawPillarBars43();

@@ -72,17 +72,27 @@ namespace WaterFrustum
         return result;
     }
 
-    inline bool Intersects(const Polygon& polygon, int x, int y)
+    // One edge of the polygon, prepared for the cell tests of a scan. A cell is inside when, for every edge, the
+    // cross product of the edge and the vector to the cell's corner that is the nearest to the polygon's inside
+    // (Cross(a, b, corner), with the corner at x + (b.y < a.y), y + (b.x > a.x)) is not below a small negative number.
+    // The pieces that depend on the edge alone are made once for the scan, and the piece that depends on the column
+    // once for the column; the operations and their order are those of Cross, so the results are the same
+    struct Edge
+    {
+        double ax, ay;          // the start of the edge
+        double dx, dy;          // b - a
+        int cornerX, cornerY;   // the corner's offsets from the cell's coordinates
+    };
+
+    inline int MakeEdges(const Polygon& polygon, Edge (&edges)[5])
     {
         for (int i{}; i < polygon.count; ++i)
         {
             const auto& a{ polygon.points[i] };
             const auto& b{ polygon.points[(i + 1) % polygon.count] };
-            const RwV2d corner{ float(x + (b.y < a.y)), float(y + (b.x > a.x)) };
-            if (Cross(a, b, corner) < -0.000001)
-                return false;
+            edges[i] = { a.x, a.y, double(b.x) - a.x, double(b.y) - a.y, int(b.y < a.y), int(b.x > a.x) };
         }
-        return true;
+        return polygon.count;
     }
 }
 
@@ -122,10 +132,30 @@ namespace
             return WaterScanNative(points, count, callback);
 
         // Include every intersected cell, even when only a corner crosses the footprint.
-        for (int x{ int(std::floor(minX)) }; x <= int(std::floor(maxX)); ++x)
-            for (int y{ int(std::floor(minY)) }; y <= int(std::floor(maxY)); ++y)
-                if (WaterFrustum::Intersects(polygon, x, y))
+        WaterFrustum::Edge edges[5];
+        const int edgeCount{ WaterFrustum::MakeEdges(polygon, edges) };
+        const int firstX{ int(std::floor(minX)) }, lastX{ int(std::floor(maxX)) };
+        const int firstY{ int(std::floor(minY)) }, lastY{ int(std::floor(maxY)) };
+        for (int x{ firstX }; x <= lastX; ++x)
+        {
+            double column[5];   // the part of each edge's cross product that follows from x
+            for (int i{}; i < edgeCount; ++i)
+                column[i] = edges[i].dy * (double(x + edges[i].cornerX) - edges[i].ax);
+            for (int y{ firstY }; y <= lastY; ++y)
+            {
+                bool inside{ true };
+                for (int i{}; i < edgeCount; ++i)
+                {
+                    if (edges[i].dx * (double(y + edges[i].cornerY) - edges[i].ay) - column[i] < -0.000001)
+                    {
+                        inside = false;
+                        break;
+                    }
+                }
+                if (inside)
                     callback(x, y);
+            }
+        }
         return 0;
     }
 

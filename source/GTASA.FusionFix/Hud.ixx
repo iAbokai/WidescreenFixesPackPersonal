@@ -299,6 +299,14 @@ export namespace CHud
     void __cdecl DrawScriptText(char priority)
     {
         CFont::DrawFonts();
+        // Most frames queue no script text and no rectangle: the game draws nothing of them, so there is nothing to
+        // move and nothing to put back (the records past the counts are never drawn)
+        if (!ScriptTextCount.get() && !ScriptRectangleCount.get())
+        {
+            shDrawScriptText.unsafe_ccall(priority);
+            CFont::DrawFonts();
+            return;
+        }
         // Text is stored in script units; rectangles were scaled by the opcode.
         // Move the records before layout so clipping, wrapping and backgrounds agree.
         auto texts = ScriptTexts.get();

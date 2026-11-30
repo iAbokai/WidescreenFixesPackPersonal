@@ -148,9 +148,18 @@ void __fastcall RenderMotionBlur(void* camera, void* edx)
         CPostFX::Shutdown();
         CPostFX::bSmaaEnabled = *pAntiAliasing == 1;
     }
-    auto device = GetDevice9();
+    // With SMAA off there is nothing to draw here, so the device (and its cooperative level and back buffer size) is
+    // not asked for on every frame: only the development-only automation hook below needs it, and Console Gamma
+    // fetches it itself
+    const bool smaa = CPostFX::bSmaaEnabled;
+    auto device = smaa ? GetDevice9() : nullptr;
     CPostFX::RenderSMAA(device);
     hbRenderMotionBlur.fun(camera, edx);
-    if (device && asi_automation_frames::Wanted(ASI_AUTOMATION_STAGE_BEFORE_UI))
-        asi_automation_frames::Fire(ASI_AUTOMATION_STAGE_BEFORE_UI, device);
+    if (asi_automation_frames::Wanted(ASI_AUTOMATION_STAGE_BEFORE_UI))
+    {
+        if (!smaa)
+            device = GetDevice9();
+        if (device)
+            asi_automation_frames::Fire(ASI_AUTOMATION_STAGE_BEFORE_UI, device);
+    }
 }

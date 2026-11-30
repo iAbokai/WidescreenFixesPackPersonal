@@ -634,8 +634,6 @@ namespace FrameClock
     {
         double vblank = 0.0;
         double period = 0.0;
-        // What the window manager has counted (for the recorder of FusionFix_Frames.txt)
-        unsigned long long refreshes = 0, displayedRefresh = 0, dropped = 0, missed = 0, late = 0;
     };
 
     bool QueryDisplayTiming(DisplayTiming& timing)
@@ -658,11 +656,6 @@ namespace FrameClock
         Now();      // the frequency
         timing.vblank = static_cast<double>(info.qpcVBlank) / Frequency;
         timing.period = static_cast<double>(info.qpcRefreshPeriod) / Frequency;
-        timing.refreshes = info.cRefresh;
-        timing.displayedRefresh = info.cRefreshFrameDisplayed;
-        timing.dropped = info.cFramesDropped;
-        timing.missed = info.cFramesMissed;
-        timing.late = info.cFramesLate;
         return timing.period > 1.0;
     }
 
@@ -728,10 +721,10 @@ static bool HighResolutionSleep(double ms)
 // 30 frames a second when it can do 40, or 20 when it can do 27: its frames are let go at once, and the schedule goes on
 // from the middle before them. A late frame is not made up for. The wait is just before the frame is presented, where the limiters of external tools
 // have theirs, and not before the frame starts (the game's own did, with the frames reaching the screen unevenly because
-// the time a frame's work takes varies). The limiter also tells the game's timer how long a frame is on the display (the
-// frames of 30 fps and less take its step from it, see HighFPS): the step the game measures, 33.3 ms plus or minus a
-// fraction of a millisecond that depends on the frame's start, makes a dance's animation stutter even when the frames are
-// shown at a perfect pace
+// the time a frame's work takes varies). The limiter also tells the game's timer how long a frame is on the display, for
+// every limit (HighFPS): a frame on time is a limit's period after the last, and the step that the game measures, that
+// plus or minus a fraction of a millisecond from the frame's start, makes an animation stutter (a dance at 30 fps) even
+// when the frames are shown at a perfect pace
 class PresentPacer
 {
     double fps = 0.0;
@@ -790,7 +783,7 @@ public:
     {
         if (period <= 0.0)
         {
-            FrameSync::Interval() = 0.0;
+            FrameSync::Interval() = 0.0;       // no limit: the game's own time step
             return FrameClock::Now();
         }
 
@@ -813,7 +806,7 @@ public:
         }
 
         double now = FrameClock::Now();
-        const double arrived = now;
+        bool onTime = true;     // on the clock's schedule: the frame has not started it again
         if (cadence)
         {
             const double refresh = display.period;
@@ -862,33 +855,17 @@ public:
         else
         {
             if (next <= 0.0 || now - next > LateTolerance)
+            {
                 next = now;
+                onTime = false;
+            }
             now = WaitUntil(next);
             next += period;
         }
 
-        // The game's timer sets its time step to this when the frame was on time (HighFPS)
-        FrameSync::Interval() = cadence && lateness == 0 ? cadence * display.period : 0.0;
-
-        if (FrameTrace::Enabled())
-        {
-            if (auto record = FrameTrace::Current())
-            {
-                record->arrive = arrived;
-                record->released = now;
-                record->slot = cadence ? slot : next - period;
-                record->vblank = display.vblank;
-                record->period = display.period;
-                record->refresh = display.refreshes;
-                record->displayedRefresh = display.displayedRefresh;
-                record->dropped = display.dropped;
-                record->missed = display.missed;
-                record->late = display.late;
-                record->cadence = cadence;
-                record->lateness = lateness;
-                record->filled = true;
-            }
-        }
+        // The game's timer takes this as the time step of the next frame, when this one was on time: the display's
+        // interval for a limit that follows the display, the limit's period for one that follows the clock
+        FrameSync::Interval() = cadence ? (lateness == 0 ? cadence * display.period : 0.0) : (onTime ? period : 0.0);
         return now;
     }
 };
@@ -931,16 +908,11 @@ static void HookPresent()
 
 bool __cdecl RsEventHandler(RsEvent event, void* data)
 {
-    static bool bMenuWasActive = false;
     if (FrontendMenuManager->m_bMenuActive)
     {
-        if (!bMenuWasActive)
-            FrameTrace::Dump();     // the recorder of FusionFix_Frames.txt, when there is one
-        bMenuWasActive = true;
         presentPacer.Restart();
         return hbRsEventHandler.fun(event, data);
     }
-    bMenuWasActive = false;
 
     static bool bTimerResolutionSet = false;
 
@@ -985,9 +957,6 @@ public:
     {
         WFP::onInitEvent() += []()
         {
-            FrameTrace::Init();     // looks for FusionFix_Frames.txt
-            WFP::onShutdownEvent() += []() { FrameTrace::Dump(); };
-
             // Full screen used the lowest refresh rate of 60 Hz or more for the resolution, which holds the frame rate
             // at 60 wherever the picture is synced to the display: take the highest one instead
             auto pattern = hook::pattern("BD FF FF FF 7F 75 ? BB 16 00 00 00");

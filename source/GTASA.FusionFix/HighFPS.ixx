@@ -25,10 +25,10 @@ import Timer;
 //   frame of 33.33 ms counted as 33 on both, so they ran 1 % behind the real time (the scripts' timers 1.5 %), at
 //   different rates, and the animations that follow the clock and those that follow the time step (the dancing
 //   minigames) drifted apart and stuttered when the frames came evenly 33.33 ms apart.
-// - At 30 fps and less, with the limiter that follows the display (Menu), a frame on time takes the display's interval
-//   as its time step, 33.333 ms exactly at 30 fps on 60 Hz and not the 33.3 ms plus or minus a fraction that the game
-//   measures: the animations of the dancing minigames stutter with the measured one when the frames are shown at an
-//   exact pace.
+// - With any frame limit, a frame on time takes the limiter's interval as its time step (the display's refreshes
+//   for a limit that follows them: 33.333 ms exactly at 30 fps on 60 Hz, else the limit's period) and not the 33.3 ms
+//   plus or minus a fraction that the game measures: the animations of the dancing minigames stutter with the measured
+//   one when the frames are shown at an exact pace. Without a frame limit the game's step is as it was.
 
 namespace
 {
@@ -135,18 +135,18 @@ namespace
         TurnDamping = std::pow(TurnDampingBase, step / FrameStep30);
     }
 
-    // At 30 fps and less, when the limiter follows the display, a frame on time is shown the display's interval after the
-    // last (33.333 ms at 30 fps on 60 Hz), and that is its time step: the step that CTimer::Update measures is that
-    // plus or minus a fraction of a millisecond, from the frame's start and the whole milliseconds of the game's wait, and
-    // an animation that is stepped by it (the dancing minigames) stutters when the frames are shown at an exact pace
+    // A frame on time is shown the limiter's interval after the last (33.333 ms at 30 fps on 60 Hz, the display's two
+    // refreshes), and that is its time step: the step that CTimer::Update measures is that plus or minus a fraction of a
+    // millisecond, from the frame's start and the whole milliseconds of the game's own wait, and an animation that is
+    // stepped by it (the dancing minigames) stutters when the frames are shown at an exact pace
     void ExactStep()
     {
         const double wanted = FrameSync::Interval();
-        if (wanted <= 0.0 || HighRate || !TimeStepNonClipped.is_initialized())
+        if (wanted <= 0.0 || !TimeStepNonClipped.is_initialized())
             return;
         float& clipped = CTimer::ms_fTimeStep.get();
         float& nonClipped = TimeStepNonClipped.get();
-        if (std::fabs(nonClipped * 20.0 - wanted) > 3.0 || std::fabs(clipped - nonClipped) > 0.0001f)
+        if (std::fabs(nonClipped * 20.0 - wanted) > std::min(3.0, wanted * 0.5) || std::fabs(clipped - nonClipped) > 0.0001f)
             return;     // a frame that was not on time, a pause or a changed time scale: the game's step stays
         clipped = nonClipped = static_cast<float>(wanted / 20.0);
     }
@@ -156,20 +156,8 @@ namespace
     void __cdecl TimerUpdate()
     {
         shTimerUpdate.unsafe_ccall();
-        if (!FrameTrace::Enabled())
-        {
-            ExactStep();
-            UpdateSteps();
-            return;
-        }
-
-        // With the recorder of FusionFix_Frames.txt
-        const double at = FrameTrace::Now();
-        const float made = CTimer::ms_fTimeStep;
-        FrameTrace::Keys();
         ExactStep();
         UpdateSteps();
-        FrameTrace::Begin(at, made, CTimer::ms_fTimeStep, Clock ? *Clock : 0, FrameCounter.is_initialized() ? *FrameCounter : 0, static_cast<float>(ClockCarry));
     }
 
     // The code section of the game

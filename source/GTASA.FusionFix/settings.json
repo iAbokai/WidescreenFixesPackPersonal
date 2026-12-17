@@ -26,11 +26,6 @@
       "section": "camera"
     },
     {
-      "id": "controls",
-      "title": "@page.controls",
-      "section": "controls"
-    },
-    {
       "id": "graphics",
       "title": "@page.graphics",
       "section": "graphics"
@@ -477,92 +472,6 @@
       }
     },
     {
-      "id": "MAIN.ModernControls",
-      "type": "bool",
-      "default": 0,
-      "label": "@moderncontrols",
-      "description": "@moderncontrols.description",
-      "page": "controls",
-      "presets": {
-        "vanilla": 0,
-        "recommended": 0,
-        "enhanced": 1
-      }
-    },
-    {
-      "id": "MAIN.GamepadIcons",
-      "type": "choice",
-      "default": 0,
-      "choices": [
-        {
-          "value": 0,
-          "label": "@auto"
-        },
-        {
-          "value": 1,
-          "label": "Xbox"
-        },
-        {
-          "value": 2,
-          "label": "PlayStation"
-        },
-        {
-          "value": 3,
-          "label": "Nintendo"
-        }
-      ],
-      "label": "@gamepadicons",
-      "description": "@gamepadicons.description",
-      "page": "controls",
-      "control": [
-        "cycler"
-      ]
-    },
-    {
-      "id": "MAIN.KeyboardIcons",
-      "type": "bool",
-      "default": 1,
-      "label": "@keyboardicons",
-      "description": "@keyboardicons.description",
-      "page": "controls",
-      "presets": {
-        "vanilla": 0,
-        "recommended": 1,
-        "enhanced": 1
-      }
-    },
-    {
-      "id": "MAIN.GamepadCameraSpeed",
-      "type": "float",
-      "default": 1.0,
-      "min": 0.25,
-      "max": 3.0,
-      "step": 0.05,
-      "decimals": 2,
-      "label": "@gamepadcameraspeed",
-      "description": "@gamepadcameraspeed.description",
-      "page": "controls",
-      "control": [
-        "slider"
-      ]
-    },
-    {
-      "id": "MAIN.InvertGamepadY",
-      "type": "bool",
-      "default": 0,
-      "label": "@invertgamepady",
-      "description": "@invertgamepady.description",
-      "page": "controls"
-    },
-    {
-      "id": "MAIN.Vibration",
-      "type": "bool",
-      "default": 1,
-      "label": "@vibration",
-      "description": "@vibration.description",
-      "page": "controls"
-    },
-    {
       "id": "MAIN.FMVWidescreenMode",
       "type": "choice",
       "default": 1,
@@ -617,20 +526,6 @@
       }
     },
     {
-      "id": "GRAPHICS.ConsoleGamma",
-      "type": "bool",
-      "default": 0,
-      "label": "@consolegamma",
-      "description": "@consolegamma.description",
-      "page": "graphics",
-      "group": "@group.postfx",
-      "presets": {
-        "vanilla": 0,
-        "recommended": 0,
-        "enhanced": 1
-      }
-    },
-    {
       "id": "GRAPHICS.DisableSpeedBlur",
       "type": "bool",
       "default": 0,
@@ -655,20 +550,6 @@
       "presets": {
         "vanilla": 0,
         "recommended": 0,
-        "enhanced": 1
-      }
-    },
-    {
-      "id": "MISC.HQRadarDisc",
-      "type": "bool",
-      "default": 1,
-      "label": "@hqradardisc",
-      "description": "@hqradardisc.description",
-      "page": "graphics",
-      "apply": "restart",
-      "presets": {
-        "vanilla": 0,
-        "recommended": 1,
         "enhanced": 1
       }
     },
@@ -716,15 +597,6 @@
         "recommended": 1,
         "enhanced": 1
       }
-    },
-    {
-      "id": "MAIN.PauseOnFocusLoss",
-      "type": "bool",
-      "default": 1,
-      "label": "@pausefocus",
-      "description": "@pausefocus.description",
-      "page": "game",
-      "apply": "restart"
     },
     {
       "id": "MAIN.CheckForUpdates",
@@ -798,16 +670,6 @@
       "default": 1,
       "label": "@pluginsmenu",
       "description": "@pluginsmenu.description",
-      "page": "compatibility",
-      "apply": "restart",
-      "visibility": "file"
-    },
-    {
-      "id": "MAIN.ConsoleGammaMenu",
-      "type": "bool",
-      "default": 1,
-      "label": "@gammamenu",
-      "description": "@gammamenu.description",
       "page": "compatibility",
       "apply": "restart",
       "visibility": "file"

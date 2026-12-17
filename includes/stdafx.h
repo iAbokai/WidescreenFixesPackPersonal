@@ -1116,6 +1116,28 @@ std::optional<T> PtrWalkthrough(auto addr, std::convertible_to<ptrdiff_t> auto&&
 class WFP
 {
 public:
+    static inline void ReportFailure(const char* handler, const char* what) noexcept
+    {
+        try
+        {
+            HMODULE self = nullptr;
+            char path[MAX_PATH]{};
+            if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&ReportFailure), &self) ||
+                !GetModuleFileNameA(self, path, MAX_PATH))
+                return;
+            std::string file = path;
+            file = file.substr(0, file.find_last_of('.')) + ".errors.log";
+            std::string line = std::string(what ? what : "") + "  [" + (handler ? handler : "") + "]\r\n";
+            auto h = CreateFileA(file.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (h == INVALID_HANDLE_VALUE)
+                return;
+            DWORD written = 0;
+            WriteFile(h, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
+            CloseHandle(h);
+        }
+        catch (...) {}
+    }
+
     template<typename... Args>
     class Event : public std::function<void(Args...)>
     {
@@ -1131,13 +1153,27 @@ public:
             handlers.push_back(handler);
         }
 
+        // A handler that throws (an address or pattern that the game's code has not, usually because another mod changed
+        // that code) stops only its own feature: the others still run and the game still starts. What failed is added to
+        // <plugin>.errors.log next to the plugin, a file that exists only when something failed
         void executeAll(Args... args) const
         {
             if (!handlers.empty())
             {
                 for (auto& handler : handlers)
                 {
-                    handler(args...);
+                    try
+                    {
+                        handler(args...);
+                    }
+                    catch (const std::exception& e)
+                    {
+                        ReportFailure(handler.target_type().name(), e.what());
+                    }
+                    catch (...)
+                    {
+                        ReportFailure(handler.target_type().name(), "unknown exception");
+                    }
                 }
             }
         }

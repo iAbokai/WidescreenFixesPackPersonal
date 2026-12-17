@@ -25,7 +25,7 @@ import Camera;
 //   LT brakes, A fires the vehicle's weapon, RB is the handbrake, X/B look left/right, R3 looks behind, L3 is the horn,
 //   d-pad up starts a side mission, d-pad right takes the next radio station (no radio wheel either), d-pad left sets
 //   off a car bomb. In aircraft LB/RB are the rudder and B fires the helicopter's gun (the handbrake there).
-// The last device used decides the prompts' icons and, for the pad, the console's camera (the mouse camera of the
+// The last device used decides, for the pad, the console's camera (the mouse camera of the
 // PC's standard controls returns with the mouse). The pad's state replaces what the game read from the same pad
 // through DirectInput; other DirectInput pads keep working as before.
 // With a controller mod loaded that does all of this its own way, none of it is installed.
@@ -78,13 +78,6 @@ struct CMouseControllerState
 {
     bool LMB, RMB, MMB, WHEELUP, WHEELDN, MXB1, MXB2;
     float x, y;
-};
-
-export enum class IconStyle : int
-{
-    Xbox = 1,
-    PlayStation = 2,
-    Nintendo = 3,
 };
 
 namespace
@@ -186,7 +179,6 @@ namespace
         bool connected = false;
         ULONGLONG nextProbe = 0;
         XINPUT_GAMEPAD previous{};
-        IconStyle style = IconStyle::Xbox;
         WORD motors[2] = {};
     } Slots[XUSER_MAX_COUNT];
 
@@ -237,11 +229,6 @@ namespace
     bool MenuActive()
     {
         return FrontendMenuManager.get_ptr() && FrontendMenuManager->m_bMenuActive;
-    }
-
-    IconStyle DetectStyle(DWORD)
-    {
-        return IconStyle::Xbox;
     }
 
     // -1..1 with a radial dead zone, the rest scaled to the full range
@@ -303,7 +290,6 @@ namespace
             {
                 slot.connected = true;
                 slot.previous = state.Gamepad;
-                slot.style = DetectStyle(i);
                 slot.motors[0] = slot.motors[1] = 0;
                 if (ActiveSlot < 0)
                     ActiveSlot = int(i);
@@ -700,16 +686,6 @@ export namespace Pad
     {
         static auto& modern = FixSettings().Int("MAIN.ModernControls");
         return Installed && modern != 0;
-    }
-
-    IconStyle Style()
-    {
-        static auto& icons = FixSettings().Int("MAIN.GamepadIcons");
-        if (icons >= 1 && icons <= 3)
-            return IconStyle(icons);
-        if (ActiveSlot >= 0)
-            return Slots[ActiveSlot].style;
-        return IconStyle::Xbox;
     }
 
     // The right stick, -1..1 (up positive, after the invert setting), when the pad drives the game

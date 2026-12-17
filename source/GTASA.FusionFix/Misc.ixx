@@ -27,25 +27,6 @@ void __fastcall CalculateDerivedValues(CCamera* camera, void* edx, bool bForMirr
     return hbCalculateDerivedValues.fun(camera, edx, bForMirror, bOriented);
 }
 
-DWORD _EAX;
-void __declspec(naked) AllowMouseMovement()
-{
-    _asm
-    {
-        mov _EAX, eax
-        mov eax, dword ptr ds : [0x8D621C]
-        cmp eax, 0
-        jne label1
-        mov eax, _EAX
-        ret
-
-        label1 :
-        mov eax, _EAX
-            mov _EAX, 0x7453F0
-            jmp _EAX
-    }
-}
-
 GameRef<int> SelectedMultisamplingLevels;
 
 int ReplaceTextShadowWithOutline = 0;
@@ -155,7 +136,6 @@ public:
         {
             // The edge lines and the camera shake apply while the game runs, the others after a restart
             auto& settings = FixSettings();
-            auto bAllowAltTabbingWithoutPausing = !settings.Bool("MAIN.PauseOnFocusLoss");
             auto bDisableWhiteCrosshairDot = settings.Bool("MISC.DisableWhiteCrosshairDot");
             static auto& nHideAABug = settings.Int("GRAPHICS.HideAABug");
             ReplaceTextShadowWithOutline = settings.Int("MISC.ReplaceTextShadowWithOutline");
@@ -261,21 +241,6 @@ public:
 
                 return_to(loc_719F30);
             });
-
-            if (bAllowAltTabbingWithoutPausing)
-            {
-                // Windowed only: the game keeps running while its window is in the background
-                if ((GetWindowLong((HWND)RsGlobal->ps, GWL_STYLE) & WS_POPUP) == 0)
-                {
-                    // Disable MENU AFTER alt + tab
-                    //0053BC72   C605 7B67BA00 01 MOV BYTE PTR DS:[BA677B],1
-                    injector::WriteMemory<uint8_t>(0x53BC78, 0x00, true);
-
-                    // ALLOW ALT+TABBING WITHOUT PAUSING
-                    injector::MakeNOP(0x748A8D, 6, true);
-                    injector::MakeJMP(0x6194A0, AllowMouseMovement, true);
-                }
-            }
 
             if (bDisableWhiteCrosshairDot)
             {

@@ -83,6 +83,7 @@ private:
     static inline GameRef<float> ms_fAspectRatio;
 
     static inline float ms_fScaledFOV;
+    static inline float ms_fScaledOf = -1.0f;   // the game's field of view that ms_fScaledFOV was made from
     static inline float ms_fSpriteScale = 1.0f;
 public:
     static inline bool ms_bProperScaling = true;
@@ -90,9 +91,18 @@ public:
     static inline bool ms_bFixSprites = true;
 
     static void SetFOV(float fov);
+    static void UpdateScaledFOV(float fov);
     static void CalculateAspectRatio();
     static float GetFOV() { return ms_fFOV; }
-    static float GetScaledFOV() { return ms_fScaledFOV; }
+    // The field of view the cameras use. Another mod that sets the game's field of view after CDraw::SetFOV (a driving
+    // camera that widens it with the speed) is followed: the scaled one is made again when the game's has changed
+    static float GetScaledFOV()
+    {
+        const float fov = ms_fFOV;
+        if (fov != ms_fScaledOf)
+            UpdateScaledFOV(fov);
+        return ms_fScaledFOV;
+    }
     static float GetSpriteScale() { return ms_fSpriteScale; }
 
     static float FindAspectRatio();
@@ -341,6 +351,13 @@ export namespace FOVManager
 
 void CDraw::SetFOV(float fov)
 {
+    ms_fFOV = fov;
+    UpdateScaledFOV(fov);
+}
+
+void CDraw::UpdateScaledFOV(float fov)
+{
+    ms_fScaledOf = fov;
     if (!CCutsceneMgr::IsRunning() && !TheCamera->m_bWideScreenOn)
     {
         g_cutsceneCameraZoom = 1.0f;
@@ -362,7 +379,6 @@ void CDraw::SetFOV(float fov)
         // larger than in gameplay at the same field of view; sprites follow it to keep their size next to the world
         ms_fSpriteScale = GetAspectRatio() / DEFAULT_ASPECT_RATIO / g_cutsceneCameraZoom;
     }
-    ms_fFOV = fov;
 }
 
 void CDraw::CalculateAspectRatio()

@@ -14,6 +14,7 @@ import Draw;
 import Skeleton;
 import Entity;
 import CutsceneMgr;
+import Coop;
 
 namespace WaterFrustum
 {
@@ -184,7 +185,8 @@ public:
     {
         WFP::onGameInitEvent() += []()
         {
-            if (!GetModuleHandleW(L"GInputSA.asi"))
+            // Another mod that owns the mouse (GInput, N2PD with its players' devices) keeps it
+            if (!GetModuleHandleW(L"GInputSA.asi") && !Coop::N2PDLoaded())
                 GtaRawMouse::Install(*reinterpret_cast<HWND*>(RsGlobal->ps));
         };
 

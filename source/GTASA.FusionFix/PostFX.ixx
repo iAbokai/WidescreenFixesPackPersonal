@@ -11,6 +11,7 @@ export module PostFX;
 import Skeleton;
 import Draw;
 import PostFXCore;
+import Coop;
 
 injector::hook_back<void(__fastcall*)(void*, void*)> hbRenderMotionBlur;
 void __fastcall RenderMotionBlur(void* camera, void* edx);
@@ -73,23 +74,7 @@ static IDirect3DDevice9* GetDevice9()
     return device;
 }
 
-static const int* pConsoleGamma = nullptr;
 static const int* pAntiAliasing = nullptr;
-
-static void InstallConsoleGamma()
-{
-    static bool installed = false;
-    if (installed || !*pConsoleGamma)
-        return;
-    installed = true;
-
-    auto pattern = hook::pattern("E8 ? ? ? ? 8B 0D ? ? ? ? 51 E8 ? ? ? ? 8B 15 ? ? ? ? 52 E8 ? ? ? ? 83 C4 ? 83 C4");
-    static auto ConsoleGammaHook = safetyhook::create_mid(pattern.get_first(), [](SafetyHookContext& regs)
-    {
-        CPostFX::bConsoleGammaEnabled = *pConsoleGamma != 0;
-        CPostFX::RenderGamma(GetDevice9());
-    });
-}
 
 class PostFX
 {
@@ -98,12 +83,10 @@ public:
     {
         WFP::onInitEvent() += []()
         {
-            pConsoleGamma = &FixSettings().Int("GRAPHICS.ConsoleGamma");
             pAntiAliasing = &FixSettings().Int("GRAPHICS.AntiAliasing");
-            // All of them can be switched in the game's menu: SMAA is the Anti-Aliasing setting's SMAA choice
-            CPostFX::bConsoleGammaEnabled = *pConsoleGamma != 0;
+            // SMAA is the Anti-Aliasing setting's SMAA choice, switched in the game's menu
             CPostFX::bSmaaEnabled = *pAntiAliasing == 1;
-            // SMAA made the whole picture more contrasty, as if Console Gamma were on: its sRGB conversions off
+            // SMAA made the whole picture more contrasty: its sRGB conversions off
             CPostFX::bSmaaInGammaSpace = true;
 
             // Resolve the buffer initializer from CPostEffects::Update; the
@@ -125,11 +108,6 @@ public:
                 hbRenderMotionBlur.fun = injector::MakeCALL(pattern.get_first(), RenderMotionBlur).get();
             }
 
-            // The gamma hook sits on code that other mods (Project2DFX) look for: install it only once Console Gamma is
-            // turned on
-            InstallConsoleGamma();
-            OnSettingChange("GRAPHICS.ConsoleGamma", []() { InstallConsoleGamma(); });
-
             WFP::onBeforeReset() += []()
             {
                 CPostFX::Shutdown();
@@ -149,9 +127,10 @@ void __fastcall RenderMotionBlur(void* camera, void* edx)
         CPostFX::bSmaaEnabled = *pAntiAliasing == 1;
     }
     // With SMAA off there is nothing to draw here, so the device (and its cooperative level and back buffer size) is
-    // not asked for on every frame: only the development-only automation hook below needs it, and Console Gamma
-    // fetches it itself
-    const bool smaa = CPostFX::bSmaaEnabled;
+    // not asked for on every frame: only the development-only automation hook below needs it
+    // SMAA reads the whole back buffer: while N2PD splits the screen it draws each player's screen on its own, so SMAA
+    // waits for the single screen
+    const bool smaa = CPostFX::bSmaaEnabled && !Coop::SplitScreen();
     auto device = smaa ? GetDevice9() : nullptr;
     CPostFX::RenderSMAA(device);
     hbRenderMotionBlur.fun(camera, edx);

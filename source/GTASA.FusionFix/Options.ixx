@@ -45,11 +45,10 @@ namespace MenuText
 
 // The fix's settings in the game's frontend: "Plugins" at the end of the Options screen shows the list of plugins (the
 // fix first, then the other plugins with ASI Settings, see Shared/RWGTA/FixMenu.hpp), and each page its settings with
-// their values like Display Setup. Console gamma is a row of Display Setup (after Brightness), the menus' frame rate
-// limit and the field of view rows of its Advanced screen (after the game's Frame Limiter and Widescreen). SMAA is a
-// choice of the game's own Anti Aliasing row there (Off, SMAA, MSAA 2x, 4x, 8x). The game's Restore Defaults of those
-// screens resets them too. MAIN.ConsoleGammaMenu, MAIN.FOVMenu and MAIN.CutsceneBordersMenu (.cfg) leave those rows
-// out. In the main menu and in the pause menu, which share the frontend.
+// their values like Display Setup. The menus' frame rate limit and the field of view are rows of Advanced (after the
+// game's Frame Limiter and Widescreen). SMAA is a choice of the game's own Anti Aliasing row there (Off, SMAA, MSAA 2x,
+// 4x, 8x). The game's Restore Defaults of those screens resets them too. MAIN.FOVMenu and MAIN.CutsceneBordersMenu
+// (.cfg) leave those rows out. In the main menu and in the pause menu, which share the frontend.
 //
 // San Andreas' screen table (MenuPages) has no screen the PC game leaves unused, so the Options screen shows the fix's
 // rows while they are open: its rows and title are saved, replaced, and put back when the fix's pages are left (Back,
@@ -161,7 +160,6 @@ namespace
     };
     constexpr JoinedSetting Joined[] =
     {
-        { "GRAPHICS.ConsoleGamma", ScreenDisplay, "FED_BRI", "MAIN.ConsoleGammaMenu", false },
         { "MAIN.FPSLimitMenus", ScreenAdvanced, "FEM_FRM", nullptr, true },
         { "MAIN.FOVFactor", ScreenAdvanced, "FED_WIS", "MAIN.FOVMenu", false },
     };
@@ -770,15 +768,11 @@ namespace
             !*reinterpret_cast<int32_t*>(manager + HelperMessage);
     }
 
-    // WFPHELP while it is the notice of the line of the two frame limiters (the pad's buttons replace its keys)
-    const char* LimiterHelpText = nullptr;
-
     // The selected row's description as the game's helper text: right-aligned at the bottom, wrapped inside the menu. The
     // line of the two frame limiters has the game's notice of adjusting a value and, under it, that the other limiter is
     // one press away
     bool RowHelp(uint8_t* manager, void* edx)
     {
-        LimiterHelpText = nullptr;
         if (!bReady)
             return false;
         if (LimiterLineSelected(manager))
@@ -787,7 +781,6 @@ namespace
             if (auto adjust = GameKeyText("FET_MIG"))
                 text = std::string(adjust) + "~n~";
             Texts["WFPHELP"] = text + InGameFont(RWGTAMenu::PluginText(FixSettings(), LanguageTag(), "menufps.switch.keys"));
-            LimiterHelpText = Texts["WFPHELP"].c_str();
         }
         else
         {
@@ -1039,15 +1032,6 @@ export namespace FixOptions
         for (auto c : RWGTAMenu::ToGameFont(RWGTAMenu::PluginText(FixSettings(), LanguageTag(), key), upper))
             text += char(c < 0x100 ? c : '?');
         return text;
-    }
-
-    // ButtonIcons.ixx: the notice of the line of the two frame limiters with the pad's buttons ({A}...), when that is the
-    // text about to be drawn (empty: it is not)
-    std::string PadHelpOf(const char* text)
-    {
-        if (!text || text != LimiterHelpText)
-            return {};
-        return GameText("padhelp.adjust") + "~n~" + GameText("menufps.switch.pad");
     }
 
     void BeginMenuDraw(uint8_t* manager)

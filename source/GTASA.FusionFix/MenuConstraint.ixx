@@ -11,6 +11,7 @@ import Draw;
 import Menu;
 import Frontend;
 import MenuMap;
+import Coop;
 
 namespace MenuConstraintHooks
 {
@@ -268,6 +269,9 @@ public:
             {
                 MenuCanvas::Constraint = ParseWidescreenHudOffset(FixSettings().String("MAIN.MenuAspectRatioConstraint"));
                 if (MenuCanvas::Constraint && !std::isfinite(*MenuCanvas::Constraint))
+                    MenuCanvas::Constraint.reset();
+                // N2PD builds menus of its own on the frontend: its canvas is the whole screen
+                if (Coop::N2PDLoaded())
                     MenuCanvas::Constraint.reset();
                 static bool installed = false;
                 if (MenuCanvas::Constraint && !installed)

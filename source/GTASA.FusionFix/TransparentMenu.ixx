@@ -10,6 +10,7 @@ export module TransparentMenu;
 
 import Skeleton;
 import Menu;
+import Coop;
 import TransparentMenuDX9;
 
 export bool gTransparentMenuCanRender = false;
@@ -32,11 +33,15 @@ class TransparentMenu
 public:
     TransparentMenu()
     {
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             static int bTransparentMenu = FixSettings().Int("GRAPHICS.TransparentMenu");
 
             if (bTransparentMenu <= 0)
+                return;
+
+            // A mod that replaces the game's menus (TrueMenu, N2PD) draws the menu background its own way
+            if (Coop::MenuModLoaded())
                 return;
 
             auto pattern = hook::pattern("E8 ? ? ? ? 0F B6 15 ? ? ? ? 50");
@@ -62,7 +67,7 @@ public:
                     gTransparentMenuCanRender = TransparentMenuDX9::CaptureFrame();
             });
 
-            WFP::onBeforeReset() += []()
+            WFP::onBeforeReset() += WFP_HERE | []()
             {
                 gTransparentMenuCanRender = false;
                 gTransparentMenuWaitForGameplay = true;

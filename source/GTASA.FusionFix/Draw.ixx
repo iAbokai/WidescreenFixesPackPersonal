@@ -141,7 +141,7 @@ public:
 
     CDraw()
     {
-        WFP::onInitEvent() += []()
+        WFP::onInitEvent() += WFP_HERE | []()
         {
             auto pattern = hook::pattern("D9 05 ? ? ? ? 8B 15 ? ? ? ? D8 0D ? ? ? ? 68 AB AA AA 3F");
             ms_fFOV.SetAddress(*pattern.get_first<float*>(2));
@@ -404,7 +404,7 @@ class Camera
 public:
     Camera()
     {
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             fHudAspectRatioConstraint = ParseWidescreenHudOffset(FixSettings().String("MAIN.HudAspectRatioConstraint"));
             OnSettingChange("MAIN.HudAspectRatioConstraint", []()

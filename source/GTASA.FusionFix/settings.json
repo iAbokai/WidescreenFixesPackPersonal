@@ -467,7 +467,7 @@
       "apply": "restart",
       "presets": {
         "vanilla": 0,
-        "recommended": 1,
+        "recommended": 0,
         "enhanced": 1
       }
     },

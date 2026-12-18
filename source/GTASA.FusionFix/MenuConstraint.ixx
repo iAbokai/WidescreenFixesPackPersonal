@@ -243,9 +243,11 @@ namespace MenuConstraintHooks
         if (centre) hooks.push_back(&CentreMouse);
         if (transition) hooks.push_back(&Transition);
         if (preview) hooks.push_back(&Preview);
+        // Enabling a hook can only fail if the game's code at its target cannot be written; the draw, input and video hooks
+        // were prepared above, and their targets are the ones this was located from
         for (auto hook : hooks)
-            hook->enable();
-        Mouse.enable();
+            static_cast<void>(hook->enable());
+        static_cast<void>(Mouse.enable());
         return true;
     }
 }
@@ -255,12 +257,13 @@ class MenuConstraint
 public:
     MenuConstraint()
     {
-        WFP::onInitEvent() += []()
+        WFP::onInitEvent() += WFP_HERE | []()
         {
-            MenuConstraintHooks::Locate();
+            if (!Coop::MenuModLoaded())
+                MenuConstraintHooks::Locate();
         };
 
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             if (!MenuConstraintHooks::IsCurrentFrontend()) return;
             // The hooks are installed once a ratio is chosen (at start or later in the menu); Auto keeps the
@@ -270,8 +273,8 @@ public:
                 MenuCanvas::Constraint = ParseWidescreenHudOffset(FixSettings().String("MAIN.MenuAspectRatioConstraint"));
                 if (MenuCanvas::Constraint && !std::isfinite(*MenuCanvas::Constraint))
                     MenuCanvas::Constraint.reset();
-                // N2PD builds menus of its own on the frontend: its canvas is the whole screen
-                if (Coop::N2PDLoaded())
+                // A mod that replaces the game's menus (TrueMenu, N2PD) draws them on the whole screen
+                if (Coop::MenuModLoaded())
                     MenuCanvas::Constraint.reset();
                 static bool installed = false;
                 if (MenuCanvas::Constraint && !installed)

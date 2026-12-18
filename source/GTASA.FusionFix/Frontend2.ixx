@@ -150,7 +150,7 @@ class Frontend2
 public:
     Frontend2()
     {
-        WFP::onInitEvent() += []()
+        WFP::onInitEvent() += WFP_HERE | []()
         {
             // Intro videos play before game initialization.
             injector::MakeJMP(0x7466D0, VideoPlayerShowHook);

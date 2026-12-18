@@ -133,7 +133,7 @@ class Skeleton
 public:
     Skeleton()
     {
-        WFP::onInitEvent() += []()
+        WFP::onInitEvent() += WFP_HERE | []()
         {
             auto pattern = hook::pattern("A1 ? ? ? ? 8B 10 6A 00 8D 7B");
             pD3D9Device.SetAddress(*pattern.get_first<IDirect3DDevice9**>(1));

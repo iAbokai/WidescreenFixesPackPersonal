@@ -1,6 +1,7 @@
 module;
 
 #include <stdafx.h>
+#include <algorithm>
 #include "common.h"
 #include "FixSettings.hpp"
 #include "callargs.h"
@@ -395,6 +396,29 @@ static_assert(offsetof(ScriptMenu, position) == 0x40C);
 GameRef<std::array<ScriptMenu*, 2>> ScriptMenus;
 GameRef<std::array<bool, 2>> ScriptMenusInUse;
 std::array<SafetyHookInline, 2> ScriptMenuDrawHooks;
+// A panel that only shows results (the schools' certificates): not one to choose from, with a background, and standing in
+// the middle of the screen rather than at one of its sides
+static bool IsResultTable(const ScriptMenu& panel)
+{
+    return panel.type != 1 && panel.background && panel.columns > 0 && panel.rows > 0 &&
+        !std::ranges::any_of(panel.interactive, [](bool interactive) { return interactive; });
+}
+
+// The width of the black background the game draws for a standard panel (0x580E00): its columns, and a margin that is a
+// share of the screen width. The two scales of that margin are the operands the game's code has now, which Frontend may
+// have replaced
+static float GetScriptPanelWidth(const ScriptMenu& panel)
+{
+    const auto operand = [](uintptr_t instruction)
+    {
+        return **reinterpret_cast<const float* const*>(instruction + 2);
+    };
+    float width = 0.0f;
+    for (size_t column = 0; column < std::min<size_t>(panel.columns, 4); ++column)
+        width += panel.columnWidth[column];
+    return width + SCREEN_WIDTH * operand(0x580F16) * operand(0x580F1C);
+}
+
 template<size_t Index>
 void __cdecl DisplayScriptMenu(uint8_t id, uint8_t bright)
 {
@@ -402,10 +426,12 @@ void __cdecl DisplayScriptMenu(uint8_t id, uint8_t bright)
     float offset = -fWidescreenHudOffset43;
     if (panel && !FrontendMenuManager->m_bDrawingMap)
     {
-        // Stock shop/gym panels start at 29/31; result tables remain centered.
+        // Stock shop/gym panels start at 29/31. Result tables are centered on the screen, as the medal and the titles
+        // above them are: the script puts their left edge where the whole panel does not come out in the middle
         const float x = panel->position.x / SCREEN_SCALE_X(1.0f);
         if (x < 160.0f) offset = GetScriptLeftOffset();
         else if (x > 480.0f) offset = -2.0f * fWidescreenHudOffset43 + fWidescreenHudOffset;
+        else if (IsResultTable(*panel)) offset = (SCREEN_WIDTH - GetScriptPanelWidth(*panel)) * 0.5f - panel->position.x;
     }
     else if (FrontendMenuManager->m_bDrawingMap)
         offset = 0.0f;
@@ -457,7 +483,7 @@ class Hud
 public:
     Hud()
     {
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             auto pattern = hook::pattern("E8 ? ? ? ? A0 ? ? ? ? 84 C0 74 ? A0 ? ? ? ? 84 C0 75 ? E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? E8");
             CFont::DrawFonts = (decltype(CFont::DrawFonts))injector::GetBranchDestination(pattern.get_first(0)).as_int();

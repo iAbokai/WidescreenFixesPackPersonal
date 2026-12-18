@@ -15,7 +15,7 @@ public:
     EntryExit()
     {
         // Fix for disappearing doors
-        WFP::onInitEvent() += []()
+        WFP::onInitEvent() += WFP_HERE | []()
         {
             // replace CEntryExitManager::ms_visibleEntityList[32]
 

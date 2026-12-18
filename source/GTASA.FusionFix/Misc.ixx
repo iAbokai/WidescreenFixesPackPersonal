@@ -132,7 +132,7 @@ class Misc
 public:
     Misc()
     {
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             // The edge lines and the camera shake apply while the game runs, the others after a restart
             auto& settings = FixSettings();
@@ -251,7 +251,7 @@ public:
                 auto pattern = hook::pattern("89 3D ? ? ? ? 89 3D ? ? ? ? 89 3D ? ? ? ? 8B F1");
                 SelectedMultisamplingLevels.SetAddress(*pattern.get_first<int*>(2));
 
-                WFP::onEndScene() += []()
+                WFP::onEndScene() += WFP_HERE | []()
                 {
                     if (*SelectedMultisamplingLevels <= 1 || !nHideAABug)
                         return;

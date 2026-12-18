@@ -586,7 +586,7 @@ class Sprite2d
 public:
     Sprite2d()
     {
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             {
                 // Anchor the loading bar in the same texture space as its logo.

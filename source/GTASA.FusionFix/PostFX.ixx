@@ -81,7 +81,7 @@ class PostFX
 public:
     PostFX()
     {
-        WFP::onInitEvent() += []()
+        WFP::onInitEvent() += WFP_HERE | []()
         {
             pAntiAliasing = &FixSettings().Int("GRAPHICS.AntiAliasing");
             // SMAA is the Anti-Aliasing setting's SMAA choice, switched in the game's menu
@@ -108,7 +108,7 @@ public:
                 hbRenderMotionBlur.fun = injector::MakeCALL(pattern.get_first(), RenderMotionBlur).get();
             }
 
-            WFP::onBeforeReset() += []()
+            WFP::onBeforeReset() += WFP_HERE | []()
             {
                 CPostFX::Shutdown();
                 CPostFX::OnDeviceReset();

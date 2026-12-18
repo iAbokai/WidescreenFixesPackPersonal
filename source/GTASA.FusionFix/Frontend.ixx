@@ -11,6 +11,7 @@ import Skeleton;
 import Sprite2d;
 import Draw;
 import Menu;
+import Coop;
 
 // Only menu helpers use the temporary canvas aspect; the 3D camera stays physical.
 #undef SCREEN_ASPECT_RATIO
@@ -130,7 +131,7 @@ public:
     Frontend()
     {
         // CHud::DrawSubtitles' CFont::PrintString
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             auto print = hook::pattern("64 24 18 D8 0D ? ? ? ? D8 44 24 18 D9 1C 24 E8");
             auto lines = hook::pattern("8B 44 24 0C 8B 4C 24 08 8B 54 24 04 50 51 52 6A 00 E8");
@@ -140,7 +141,7 @@ public:
             Subtitles::hbPrintSubtitles.fun = injector::MakeCALL(print.get_first(16), Subtitles::PrintSubtitles, true).get();
         };
 
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             auto& settings = FixSettings();
             // The HUD's, radar's and subtitles' sizes follow their settings while the game runs
@@ -245,35 +246,39 @@ public:
                 injector::WriteMemory(addr, &DefaultResXInv, true);
             }
 
-            //Menu helper text
-            pattern = hook::pattern("E8 ? ? ? ? 51 ? ? ? ? ? ? ? ? 83 C4 ? 5F");
-            hbStretchX.fun = injector::MakeCALL(pattern.get_first(), StretchX, true).get();
+            // The game's own menu code: a mod that replaces the menus (TrueMenu, N2PD) is not patched here
+            if (!Coop::MenuModLoaded())
+            {
+                //Menu helper text
+                pattern = hook::pattern("E8 ? ? ? ? 51 ? ? ? ? ? ? ? ? 83 C4 ? 5F");
+                hbStretchX.fun = injector::MakeCALL(pattern.get_first(), StretchX, true).get();
 
-            pattern = hook::pattern("E8 ? ? ? ? 8B 4D ? 89 44 24 ? 8B 44 24");
-            shDisplaySlider = safetyhook::create_inline(injector::GetBranchDestination(pattern.get_first()).as_int(), DisplaySlider);
+                pattern = hook::pattern("E8 ? ? ? ? 8B 4D ? 89 44 24 ? 8B 44 24");
+                shDisplaySlider = safetyhook::create_inline(injector::GetBranchDestination(pattern.get_first()).as_int(), DisplaySlider);
 
-            // Slider rendering and mouse tests use exactly the same screen edges.
-            for (auto address : { 0x57A9CE, 0x57ABC9, 0x57AE06, 0x57AFE9, 0x57B219 })
-                injector::MakeCALL(address, SliderLeftX, true);
-            for (auto address : { 0x57A983, 0x57AB7E, 0x57ADBB, 0x57AF9E, 0x57B1D2 })
-                injector::MakeCALL(address, SliderRightX, true);
+                // Slider rendering and mouse tests use exactly the same screen edges.
+                for (auto address : { 0x57A9CE, 0x57ABC9, 0x57AE06, 0x57AFE9, 0x57B219 })
+                    injector::MakeCALL(address, SliderLeftX, true);
+                for (auto address : { 0x57A983, 0x57AB7E, 0x57ADBB, 0x57AF9E, 0x57B1D2 })
+                    injector::MakeCALL(address, SliderRightX, true);
 
-            // Remove the width==640 shortcut from the shared size conversion.
-            static auto StretchSizeX = safetyhook::create_inline(hbStretchX.fun, MenuScaleX);
-            for (auto address : { 0x57699D, 0x5769D4 })
-                injector::WriteMemory<int32_t>(address + 1, -1, true);
+                // Remove the width==640 shortcut from the shared size conversion.
+                static auto StretchSizeX = safetyhook::create_inline(hbStretchX.fun, MenuScaleX);
+                for (auto address : { 0x57699D, 0x5769D4 })
+                    injector::WriteMemory<int32_t>(address + 1, -1, true);
 
-            // Dialog text/window and radio scan progress must also scale at 640-wide
-            // resolutions whose height is different from the original 480 pixels.
-            for (auto address : { 0x5740A0, 0x5741BA, 0x5742DF })
-                injector::WriteMemory<int32_t>(address + 6, -1, true);
-            for (auto address : { 0x5740FB, 0x57412E, 0x57BCF4, 0x57BD2B })
-                injector::WriteMemory<int32_t>(address + 1, -1, true);
-            for (auto address : { 0x57BDAF, 0x57BDDE })
-                injector::WriteMemory<int32_t>(address + 2, -1, true);
+                // Dialog text/window and radio scan progress must also scale at 640-wide
+                // resolutions whose height is different from the original 480 pixels.
+                for (auto address : { 0x5740A0, 0x5741BA, 0x5742DF })
+                    injector::WriteMemory<int32_t>(address + 6, -1, true);
+                for (auto address : { 0x5740FB, 0x57412E, 0x57BCF4, 0x57BD2B })
+                    injector::WriteMemory<int32_t>(address + 1, -1, true);
+                for (auto address : { 0x57BDAF, 0x57BDDE })
+                    injector::WriteMemory<int32_t>(address + 2, -1, true);
 
-            MenuMessages::hbRadioScanDrawRect.fun = injector::MakeCALL(0x57BD70, MenuMessages::RadioScanDrawRect, true).get();
-            injector::MakeCALL(0x57BE2B, MenuMessages::RadioScanDrawRect, true);
+                MenuMessages::hbRadioScanDrawRect.fun = injector::MakeCALL(0x57BD70, MenuMessages::RadioScanDrawRect, true).get();
+                injector::MakeCALL(0x57BE2B, MenuMessages::RadioScanDrawRect, true);
+            }
 
             auto UpdateMenuLayout = [](int Width, int Height)
             {

@@ -44,7 +44,7 @@ class Sprite
 public:
     Sprite()
     {
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             auto p6 = hook::pattern("E8 ? ? ? ? 83 C4 ? 84 C0 0F 84 ? ? ? ? 66 8B 0D");
             shCalcScreenCoors6 = safetyhook::create_inline(injector::GetBranchDestination(p6.get_first()).as_int(), CalcScreenCoors6);

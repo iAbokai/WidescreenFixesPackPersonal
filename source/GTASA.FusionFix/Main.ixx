@@ -183,14 +183,14 @@ class Main
 public:
     Main()
     {
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             // Another mod that owns the mouse (GInput, N2PD with its players' devices) keeps it
             if (!GetModuleHandleW(L"GInputSA.asi") && !Coop::N2PDLoaded())
                 GtaRawMouse::Install(*reinterpret_cast<HWND*>(RsGlobal->ps));
         };
 
-        WFP::onInitEvent() += []()
+        WFP::onInitEvent() += WFP_HERE | []()
         {
             // Unlock resolutions. SA-MP rewrites these blocks, so the aspect ratio jump changes only while it is the
             // game's jnp (0x7B) after its fnstsw ax; test ah, 44h
@@ -232,7 +232,7 @@ public:
             }
         };
 
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             InitWaterFrustum();
 

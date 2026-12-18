@@ -290,7 +290,7 @@ class HighFPS
 public:
     HighFPS()
     {
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             // CPlayerInfo::Process: every 32nd frame, the upside-down car check (on the 7th the car catches fire)
             auto upsideDown = hook::pattern("F6 05 ? ? ? ? 1F 0F 85 ? ? ? ? 0F B6 3D");

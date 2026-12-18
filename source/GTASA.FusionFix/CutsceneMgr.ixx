@@ -14,7 +14,7 @@ public:
 
     CCutsceneMgr()
     {
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             auto pattern = hook::pattern("88 1D ? ? ? ? 88 1D ? ? ? ? 88 1D ? ? ? ? 88 1D ? ? ? ? 88 1D ? ? ? ? 88 1D ? ? ? ? E8 ? ? ? ? 83 C4");
             ms_running.SetAddress(*pattern.get_first<bool*>(2));

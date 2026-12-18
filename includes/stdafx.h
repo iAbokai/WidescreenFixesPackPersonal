@@ -34,6 +34,9 @@
 #include "gameref.hpp"
 #include <filesystem>
 #include <stacktrace>
+#include <source_location>
+#include <atomic>
+#include <cstdio>
 #include <shellapi.h>
 #include <ranges>
 #include <format>
@@ -1116,26 +1119,228 @@ std::optional<T> PtrWalkthrough(auto addr, std::convertible_to<ptrdiff_t> auto&&
 class WFP
 {
 public:
-    static inline void ReportFailure(const char* handler, const char* what) noexcept
+    // Where a handler was added (WFP_HERE), for the failure log
+    struct Origin
     {
-        try
+        const char* file = nullptr;
+        unsigned line = 0;
+    };
+
+    // WFP::onInitEvent() += WFP_HERE | []() { ... };  the log then says which line a failing handler is on
+    struct Here { Origin origin; };
+    template<typename F>
+    struct Located { Origin origin; F handler; };
+
+    // <plugin><extension> next to the plugin
+    static inline bool LogPath(char (&path)[MAX_PATH], const char* extension) noexcept
+    {
+        HMODULE self = nullptr;
+        path[0] = '\0';
+        if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&LogPath), &self) ||
+            !GetModuleFileNameA(self, path, MAX_PATH))
+            return false;
+        char* dot = strrchr(path, '.');
+        if (!dot || size_t(dot - path) + strlen(extension) + 1 > MAX_PATH)
+            return false;
+        strcpy_s(dot, MAX_PATH - size_t(dot - path), extension);
+        return true;
+    }
+
+    // A line in <plugin>.errors.log next to the plugin, a file that exists only when something failed. It does not
+    // allocate: it is also used from exception handlers
+    static inline void AppendLog(const char* line, const char* extension = ".errors.log") noexcept
+    {
+        char path[MAX_PATH];
+        if (!LogPath(path, extension))
+            return;
+        auto h = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE)
+            return;
+        DWORD written = 0;
+        WriteFile(h, line, static_cast<DWORD>(strlen(line)), &written, nullptr);
+        CloseHandle(h);
+    }
+
+    static inline void RemoveLog(const char* extension) noexcept
+    {
+        char path[MAX_PATH];
+        if (LogPath(path, extension))
+            DeleteFileA(path);
+    }
+
+    // "gta_sa.exe+0x1234": the module an address is in, and where in it
+    static inline void DescribeAddress(const void* address, char* out, size_t size) noexcept
+    {
+        HMODULE module = nullptr;
+        char path[MAX_PATH]{};
+        if (address && GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(address), &module) &&
+            GetModuleFileNameA(module, path, MAX_PATH))
         {
-            HMODULE self = nullptr;
-            char path[MAX_PATH]{};
-            if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&ReportFailure), &self) ||
-                !GetModuleFileNameA(self, path, MAX_PATH))
-                return;
-            std::string file = path;
-            file = file.substr(0, file.find_last_of('.')) + ".errors.log";
-            std::string line = std::string(what ? what : "") + "  [" + (handler ? handler : "") + "]\r\n";
-            auto h = CreateFileA(file.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (h == INVALID_HANDLE_VALUE)
-                return;
-            DWORD written = 0;
-            WriteFile(h, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
-            CloseHandle(h);
+            const char* name = strrchr(path, '\\');
+            snprintf(out, size, "%s+0x%X", name ? name + 1 : path, unsigned(reinterpret_cast<uintptr_t>(address) - reinterpret_cast<uintptr_t>(module)));
         }
-        catch (...) {}
+        else
+            snprintf(out, size, "0x%p", address);
+    }
+
+    static inline void ReportFailure(const Origin& origin, const char* what) noexcept
+    {
+        char line[512];
+        snprintf(line, sizeof(line), "%s:%u  %s\r\n", origin.file ? origin.file : "(unnamed handler)", origin.line, what ? what : "");
+        AppendLog(line);
+    }
+
+    // A hardware fault inside a handler (a null pointer, a write to code that is not there): only that handler stops
+    struct Fault
+    {
+        DWORD code = 0;
+        const void* address = nullptr;
+        ULONG_PTR access = 0;
+        ULONG_PTR target = 0;
+    };
+
+    static inline bool IsHardwareFault(DWORD code) noexcept
+    {
+        switch (code)
+        {
+        case EXCEPTION_ACCESS_VIOLATION:
+        case EXCEPTION_IN_PAGE_ERROR:
+        case EXCEPTION_ILLEGAL_INSTRUCTION:
+        case EXCEPTION_PRIV_INSTRUCTION:
+        case EXCEPTION_INT_DIVIDE_BY_ZERO:
+        case EXCEPTION_DATATYPE_MISALIGNMENT:
+        case EXCEPTION_ARRAY_BOUNDS_EXCEEDED:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    static inline void DescribeFault(const Fault& fault, char* out, size_t size) noexcept
+    {
+        char where[MAX_PATH + 32];
+        DescribeAddress(fault.address, where, sizeof(where));
+        if (fault.code == EXCEPTION_ACCESS_VIOLATION)
+            snprintf(out, size, "access violation (%s 0x%p) at %s", fault.access == 1 ? "write to" : fault.access == 8 ? "execute" : "read of", reinterpret_cast<void*>(fault.target), where);
+        else
+            snprintf(out, size, "hardware exception 0x%08X at %s", unsigned(fault.code), where);
+    }
+
+    static inline int FilterFault(EXCEPTION_POINTERS* info, Fault& fault) noexcept
+    {
+        const auto record = info->ExceptionRecord;
+        if (!IsHardwareFault(record->ExceptionCode))
+            return EXCEPTION_CONTINUE_SEARCH;
+        fault.code = record->ExceptionCode;
+        fault.address = record->ExceptionAddress;
+        if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2)
+        {
+            fault.access = record->ExceptionInformation[0];
+            fault.target = record->ExceptionInformation[1];
+        }
+        return EXCEPTION_EXECUTE_HANDLER;
+    }
+
+    // Nothing in here needs unwinding, which is what __try asks for
+    static inline bool RunSeh(void (*thunk)(void*), void* context, Fault& fault) noexcept
+    {
+        __try
+        {
+            thunk(context);
+            return true;
+        }
+        __except (FilterFault(GetExceptionInformation(), fault))
+        {
+            return false;
+        }
+    }
+
+    template<typename F>
+    static void Invoke(void* function)
+    {
+        (*static_cast<F*>(function))();
+    }
+
+    // Runs a piece of start-up work so that what fails (an exception, or a fault because an address or a pattern is not
+    // what the game's code has, usually after another mod changed it) stops only that piece: the game still starts and
+    // the rest of the fix still works. What failed is added to <plugin>.errors.log
+    template<typename F>
+    static void Guard(const Origin& origin, F&& function) noexcept
+    {
+        auto call = [&]()
+        {
+            try
+            {
+                function();
+            }
+            catch (const std::exception& e)
+            {
+                ReportFailure(origin, e.what());
+            }
+            catch (...)
+            {
+                ReportFailure(origin, "unknown exception");
+            }
+        };
+        Fault fault;
+        if (!RunSeh(&Invoke<decltype(call)>, &call, fault))
+        {
+            char what[MAX_PATH + 160];
+            DescribeFault(fault, what, sizeof(what));
+            ReportFailure(origin, what);
+        }
+    }
+
+    // While the game starts, hardware faults and C++ exceptions are written down as they are raised (also the ones
+    // that are handled) in <plugin>.startup.log: when the game closes by itself before there is a window, that is the
+    // only trace. Stopped at the game's first frame, which also deletes the file, so that it stays only when the start
+    // did not finish and nothing is watched while the game runs
+    static inline PVOID startupWatcher = nullptr;
+    static inline std::atomic<int> startupWatched{ 0 };
+
+    static inline LONG CALLBACK WatchFault(EXCEPTION_POINTERS* info) noexcept
+    {
+        const auto record = info->ExceptionRecord;
+        const bool cpp = record->ExceptionCode == 0xE06D7363;
+        if ((cpp || IsHardwareFault(record->ExceptionCode)) && startupWatched.fetch_add(1) < 16)
+        {
+            Fault fault;
+            fault.code = record->ExceptionCode;
+            fault.address = record->ExceptionAddress;
+            if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2)
+            {
+                fault.access = record->ExceptionInformation[0];
+                fault.target = record->ExceptionInformation[1];
+            }
+            char what[MAX_PATH + 160];
+            if (cpp)
+                DescribeAddress(record->ExceptionAddress, what, sizeof(what));
+            else
+                DescribeFault(fault, what, sizeof(what));
+            char line[MAX_PATH + 256];
+            snprintf(line, sizeof(line), "start-up: %s%s\r\n", cpp ? "C++ exception thrown at " : "", what);
+            AppendLog(line, ".startup.log");
+        }
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    static inline void WatchStartup() noexcept
+    {
+        if (!startupWatcher)
+        {
+            RemoveLog(".startup.log");
+            startupWatcher = AddVectoredExceptionHandler(1, WatchFault);
+        }
+    }
+
+    static inline void StopWatchingStartup() noexcept
+    {
+        if (startupWatcher)
+        {
+            RemoveVectoredExceptionHandler(startupWatcher);
+            startupWatcher = nullptr;
+            RemoveLog(".startup.log");
+        }
     }
 
     template<typename... Args>
@@ -1148,33 +1353,30 @@ public:
         std::vector<std::function<void(Args...)>> handlers;
 
     public:
+        std::vector<Origin> origins;
+
         void operator+=(std::function<void(Args...)>&& handler)
         {
             handlers.push_back(handler);
+            origins.emplace_back();
         }
 
-        // A handler that throws (an address or pattern that the game's code has not, usually because another mod changed
-        // that code) stops only its own feature: the others still run and the game still starts. What failed is added to
-        // <plugin>.errors.log next to the plugin, a file that exists only when something failed
+        template<typename F>
+        void operator+=(Located<F>&& located)
+        {
+            handlers.push_back(std::move(located.handler));
+            origins.push_back(located.origin);
+        }
+
+        // A handler that fails (an address or pattern that the game's code has not, usually because another mod changed
+        // that code) stops only its own feature: the others still run and the game still starts. What failed is added
+        // to <plugin>.errors.log next to the plugin, a file that exists only when something failed
         void executeAll(Args... args) const
         {
-            if (!handlers.empty())
+            for (size_t i = 0; i < handlers.size(); ++i)
             {
-                for (auto& handler : handlers)
-                {
-                    try
-                    {
-                        handler(args...);
-                    }
-                    catch (const std::exception& e)
-                    {
-                        ReportFailure(handler.target_type().name(), e.what());
-                    }
-                    catch (...)
-                    {
-                        ReportFailure(handler.target_type().name(), "unknown exception");
-                    }
-                }
+                const auto& handler = handlers[i];
+                Guard(i < origins.size() ? origins[i] : Origin{}, [&]() { handler(args...); });
             }
         }
 
@@ -1206,6 +1408,14 @@ public:
     __declspec(noinline) static Event<>& onEndScene();
     __declspec(noinline) static Event<>& onReadGameConfig();
 };
+
+template<typename F>
+WFP::Located<std::decay_t<F>> operator|(WFP::Here here, F&& handler)
+{
+    return { here.origin, std::forward<F>(handler) };
+}
+
+#define WFP_HERE (WFP::Here{ { std::source_location::current().file_name(), std::source_location::current().line() } })
 
 namespace injector
 {

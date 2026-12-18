@@ -18,6 +18,7 @@ export module Menu;
 import Skeleton;
 import Options;
 import Timer;
+import Coop;
 
 export enum eMenuScreen : int8_t
 {
@@ -955,19 +956,24 @@ class Menu
 public:
     Menu()
     {
-        WFP::onInitEvent() += []()
+        WFP::onInitEvent() += WFP_HERE | []()
         {
             // Full screen used the lowest refresh rate of 60 Hz or more for the resolution, which holds the frame rate
             // at 60 wherever the picture is synced to the display: take the highest one instead
+            // Mods that choose the display themselves (N2PD's second monitor, TrueMenu's display options) change this
+            // code: where it is not the game's own, it stays as it is
             auto pattern = hook::pattern("BD FF FF FF 7F 75 ? BB 16 00 00 00");
-            injector::WriteMemory<uint32_t>(pattern.get_first(1), 0, true);
+            if (!pattern.empty())
+                injector::WriteMemory<uint32_t>(pattern.get_first(1), 0, true);
             pattern = hook::pattern("3B C5 73 ? 83 F8 3C");
-            injector::WriteMemory<uint8_t>(pattern.get_first(2), 0x76, true); // jnb -> jbe
+            if (!pattern.empty())
+                injector::WriteMemory<uint8_t>(pattern.get_first(2), 0x76, true); // jnb -> jbe
             pattern = hook::pattern("81 FD FF FF FF 7F 75 ? 5F");
-            injector::WriteMemory<uint32_t>(pattern.get_first(2), 0, true);
+            if (!pattern.empty())
+                injector::WriteMemory<uint32_t>(pattern.get_first(2), 0, true);
         };
 
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             // The game has read gta_sa.set: the .cfg's values replace its two
             HookPresent();
@@ -982,6 +988,10 @@ public:
             MenuLimit::GameLimited = FrameLimit() > 0;
             WFP::onGameProcessEvent() += MenuLimit::Update;
             FixOptions::OnLimiterRestored(NativeRows::ApplyLimiter);
+
+            // The rows, texts and drawing of the game's menu are the other mod's from here on (Coop.ixx)
+            if (Coop::MenuModLoaded())
+                return;
 
             auto pattern = hook::pattern("B9 ? ? ? ? ? ? ? E8 ? ? ? ? 50 E8 ? ? ? ? 83 C4 ? 8B 46");
             CText::TheText = *pattern.get_first<void*>(1);

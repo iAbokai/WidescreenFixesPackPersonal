@@ -20,6 +20,7 @@ module;
 export module Options;
 
 import Skeleton;
+import Coop;
 
 namespace MenuText
 {
@@ -1133,8 +1134,13 @@ class OptionsInit
 public:
     OptionsInit()
     {
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
+            // A mod that replaces the game's menus (TrueMenu, N2PD) owns their rows and screens: the fix's rows are not
+            // added to them (its settings stay in the .cfg and in the ASI settings' own menu)
+            if (Coop::MenuModLoaded())
+                return;
+
             auto screens = hook::pattern("0F BE 86 ? ? ? ? 8B 4E 54 69 C0 E2 00 00 00 8D 14 C9 0F B6 94 50");
             auto rowText = hook::pattern("57 E8 ? ? ? ? 8B D8 89 5C 24");
             auto titleText = hook::pattern("81 C2 ? ? ? ? 52 B9 ? ? ? ? E8 ? ? ? ? 8B 4C 24");

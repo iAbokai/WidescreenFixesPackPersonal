@@ -26,7 +26,7 @@ public:
     Updates()
     {
         // Found before other modules hook these functions
-        WFP::onInitEvent() += []()
+        WFP::onInitEvent() += WFP_HERE | []()
         {
             // gGameState, read by WinMain; CHud::SetHelpMessage
             auto state = hook::pattern("A1 ? ? ? ? 83 F8 09 0F 87 ? ? ? ? FF 24 85 ? ? ? ? ? ? E8");
@@ -35,7 +35,7 @@ public:
             SetHelpMessage = reinterpret_cast<decltype(SetHelpMessage)>(help.get_first());
         };
 
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             RWGTA::UpdateCheck::Config config;
             config.pluginId = "GTASA.FusionFix";
@@ -59,7 +59,7 @@ public:
             };
             RWGTA::UpdateCheck::Init(std::move(config));
 
-            WFP::onGameProcessEvent() += []()
+            WFP::onGameProcessEvent() += WFP_HERE | []()
             {
                 RWGTA::UpdateCheck::Tick();
             };

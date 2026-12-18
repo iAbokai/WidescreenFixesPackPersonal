@@ -18,7 +18,10 @@ extern "C" __declspec(dllexport) const AsiSettingsApi* ASI_SETTINGS_CALL AsiSett
 // Frame stages for the development-only automation plugin (inert unless it registers)
 ASI_AUTOMATION_FRAMES_EXPORT()
 
-void Init()
+// What the fix needs before the game starts: its settings and the points where the game's own start-up, frame, reset and
+// end-of-scene code hand control to it. Guarded: another mod that changed that code makes this fail, and the game then
+// still starts (without the fix) instead of closing by itself
+static void InitHooks()
 {
     FixSettings();
     asi_settings::LiveLink::Start();
@@ -36,6 +39,8 @@ void Init()
         std::call_once(of, []()
         {
             WFP::onGameInitEvent().executeAll();
+            // The game has started: what was watched while it did is not watched any more
+            WFP::StopWatchingStartup();
         });
 
         WFP::onGameProcessEvent().executeAll();
@@ -54,6 +59,12 @@ void Init()
         if (asi_automation_frames::Wanted(ASI_AUTOMATION_STAGE_AFTER_UI) && pD3D9Device && *pD3D9Device)
             asi_automation_frames::Fire(ASI_AUTOMATION_STAGE_AFTER_UI, *pD3D9Device);
     });
+}
+
+void Init()
+{
+    WFP::WatchStartup();
+    WFP::Guard(WFP::Origin{ __FILE__, __LINE__ }, InitHooks);
 }
 
 CEXP void __cdecl GetCurrentFOV(float* out)

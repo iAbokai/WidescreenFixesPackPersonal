@@ -9,6 +9,7 @@ export module MenuMap;
 import Skeleton;
 import Draw;
 import Menu;
+import Coop;
 
 #undef SCREEN_ASPECT_RATIO
 #define SCREEN_ASPECT_RATIO (MenuCanvas::GetCurrentAspectRatio())
@@ -131,8 +132,12 @@ class MenuMap
 public:
     MenuMap()
     {
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
+            // A mod that replaces the game's menus (TrueMenu, N2PD) draws the map its own way
+            if (Coop::MenuModLoaded())
+                return;
+
             bFullscreenMap = FixSettings().Bool("MISC.FullscreenMap");
             for (size_t i = 0; i < std::size(mapFrameCalls); ++i)
                 std::memcpy(mapFrameOriginal[i].data(), reinterpret_cast<const void*>(mapFrameCalls[i]), 5);

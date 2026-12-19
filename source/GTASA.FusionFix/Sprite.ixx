@@ -51,24 +51,49 @@ static void ScaleSprite(const RwV3d* out, float* outw, float* outh)
         TraceSprite(out, gameW, gameH, *outw, *outh);
 }
 
-SafetyHookInline shCalcScreenCoors6 = {};
+// The projection can be reached by more than one way when another mod wraps it (see CallRoutes): each one has its hook,
+// and a call that goes through two of them is sized twice, to the same size
+constexpr size_t ProjectionRoutes = 4;
+
+SafetyHookInline shCalcScreenCoors6[ProjectionRoutes] = {};
+template<size_t Route>
 bool __cdecl CalcScreenCoors6(const RwV3d* in, RwV3d* out, float* w, float* h, char checkMaxVisible, char checkMinVisible)
 {
-    if (!shCalcScreenCoors6.unsafe_ccall<bool>(in, out, w, h, checkMaxVisible, checkMinVisible))
+    if (!shCalcScreenCoors6[Route].unsafe_ccall<bool>(in, out, w, h, checkMaxVisible, checkMinVisible))
         return false;
     ScaleSprite(out, w, h);
     return true;
 }
 
-SafetyHookInline shCalcScreenCoors4 = {};
+SafetyHookInline shCalcScreenCoors4[ProjectionRoutes] = {};
+template<size_t Route>
 bool __cdecl CalcScreenCoors4(const CVector* point, CVector* outPoint, float* w, float* h)
 {
     auto in = reinterpret_cast<const RwV3d*>(point);
     auto out = reinterpret_cast<RwV3d*>(outPoint);
-    if (!shCalcScreenCoors4.unsafe_ccall<bool>(in, out, w, h))
+    if (!shCalcScreenCoors4[Route].unsafe_ccall<bool>(in, out, w, h))
         return false;
     ScaleSprite(out, w, h);
     return true;
+}
+
+// One hook for each route; one that cannot be made is written to the error log and does not stop the others
+template<typename Detours>
+static void HookRoutes(const std::vector<uintptr_t>& routes, SafetyHookInline (&hooks)[ProjectionRoutes], const Detours& detours)
+{
+    for (size_t i = 0; i < routes.size() && i < ProjectionRoutes; ++i)
+    {
+        try
+        {
+            hooks[i] = safetyhook::create_inline(routes[i], detours[i]);
+        }
+        catch (...)
+        {
+            char line[120];
+            snprintf(line, sizeof(line), "Sprite.ixx: no hook could be made at 0x%X\r\n", static_cast<unsigned>(routes[i]));
+            WFP::AppendLog(line);
+        }
+    }
 }
 
 class Sprite
@@ -78,26 +103,32 @@ public:
     {
         WFP::onGameInitEvent() += WFP_HERE | []()
         {
-            // The first bytes of the game's functions as the plugins before this one left them (a jump: one hooked them)
-            const uint8_t first6 = *reinterpret_cast<const uint8_t*>(0x70CE30);
-            const uint8_t first4 = *reinterpret_cast<const uint8_t*>(0x71DA00);
+            using Projection6 = bool(__cdecl*)(const RwV3d*, RwV3d*, float*, float*, char, char);
+            using Projection4 = bool(__cdecl*)(const CVector*, CVector*, float*, float*);
+            static const Projection6 detours6[ProjectionRoutes] = { CalcScreenCoors6<0>, CalcScreenCoors6<1>, CalcScreenCoors6<2>, CalcScreenCoors6<3> };
+            static const Projection4 detours4[ProjectionRoutes] = { CalcScreenCoors4<0>, CalcScreenCoors4<1>, CalcScreenCoors4<2>, CalcScreenCoors4<3> };
 
+            // CSprite::CalcScreenCoors, with six arguments (0x70CE30) and with four (0x71DA00), and the calls to each
             auto p6 = hook::pattern("E8 ? ? ? ? 83 C4 ? 84 C0 0F 84 ? ? ? ? 66 8B 0D");
-            const auto target6 = injector::GetBranchDestination(p6.get_first()).as_int();
-            shCalcScreenCoors6 = safetyhook::create_inline(target6, CalcScreenCoors6);
+            const auto routes6 = CallRoutes(reinterpret_cast<uintptr_t>(p6.get_first()),
+                { 0x455A6A, 0x6FB009, 0x6FB24E, 0x6FB868, 0x6FC75D, 0x70075A, 0x700A9C, 0x71290F, 0x713ABB, 0x713E81, 0x713FB9, 0x7141BB,
+                  0x7142CF, 0x715E8B, 0x725D02, 0x73AA2A, 0x73C325, 0x73C5C2, 0x73E320, 0x73E47B, 0x742D90, 0x74318D, 0x743AF0 }, 0x70CE30);
+            HookRoutes(routes6, shCalcScreenCoors6, detours6);
 
             auto p4 = hook::pattern("E8 ? ? ? ? 83 C4 ? 84 C0 5B 0F 84 ? ? ? ? 8A 85");
-            const auto target4 = injector::GetBranchDestination(p4.get_first()).as_int();
-            shCalcScreenCoors4 = safetyhook::create_inline(target4, CalcScreenCoors4);
+            const auto routes4 = CallRoutes(reinterpret_cast<uintptr_t>(p4.get_first()),
+                { 0x71E250, 0x71E35A, 0x71E66A, 0x71F1A6, 0x71F784, 0x71FB17, 0x7200F0 }, 0x71DA00);
+            HookRoutes(routes4, shCalcScreenCoors4, detours4);
 
-            // The game's own functions are at 0x70CE30 and 0x71DA00 (they start with 0x83 and 0x8B in the original
-            // executable): another address means a mod put its own in the calls, and a jump (0xE9) as the first byte
-            // means one hooked the game's
+            // The game's own functions are 0x70CE30 and 0x71DA00: more than one address, or another one, means a mod put
+            // its own in some of the calls
             if (TraceEnabled())
             {
-                char line[240];
-                snprintf(line, sizeof(line), "sprite projection hooked at 0x%X (six arguments, the game's is 0x70CE30, first byte was 0x%02X) and 0x%X (four, the game's is 0x71DA00, first byte was 0x%02X)\r\n",
-                    static_cast<unsigned>(target6), static_cast<unsigned>(first6), static_cast<unsigned>(target4), static_cast<unsigned>(first4));
+                char line[320];
+                snprintf(line, sizeof(line), "sprite projection hooked at %u address(es) of six arguments (0x70CE30 is the game's):", static_cast<unsigned>(routes6.size()));
+                for (const auto route : routes6)
+                    snprintf(line + strlen(line), sizeof(line) - strlen(line), " 0x%X", static_cast<unsigned>(route));
+                snprintf(line + strlen(line), sizeof(line) - strlen(line), "; four arguments (0x71DA00): %u address(es)\r\n", static_cast<unsigned>(routes4.size()));
                 TraceLine(line);
             }
         };

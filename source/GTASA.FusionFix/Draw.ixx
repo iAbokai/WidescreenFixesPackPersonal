@@ -1,6 +1,9 @@
 module;
 
 #include <stdafx.h>
+#include <algorithm>
+#include <initializer_list>
+#include <vector>
 #include "common.h"
 #include "FixSettings.hpp"
 
@@ -309,6 +312,35 @@ export void TraceLine(const char* line)
     if (!lines++)
         WFP::RemoveLog(".trace.log");
     WFP::AppendLog(line, ".trace.log");
+}
+
+// Where the calls to one of the game's functions go now. A mod that wraps the game's function (New 2 Player Deluxe) puts its
+// own in some of the calls and hooks the game's own for the others, so a hook on what one call reaches misses the rest:
+// every address here needs one. `found` is where the pattern for the first call matched; the call sites and the function
+// are those of version 1.0 of the executable, and with another executable only the call that was found is followed.
+export std::vector<uintptr_t> CallRoutes(uintptr_t found, std::initializer_list<uintptr_t> callSites, uintptr_t gameFunction)
+{
+    std::vector<uintptr_t> routes;
+    const auto add = [&routes](uintptr_t target)
+    {
+        if (target && std::find(routes.begin(), routes.end(), target) == routes.end())
+            routes.push_back(target);
+    };
+    const auto destination = [](uintptr_t site)
+    {
+        return static_cast<uintptr_t>(static_cast<uint32_t>(injector::GetBranchDestination(reinterpret_cast<void*>(site)).as_int()));
+    };
+    if (callSites.size() == 0 || found != *callSites.begin())
+    {
+        add(destination(found));
+        return routes;
+    }
+    // The call the pattern found comes first, so that a hook on it keeps the place it had
+    for (const auto site : callSites)
+        if (*reinterpret_cast<const uint8_t*>(site) == 0xE8)
+            add(destination(site));
+    add(gameFunction);
+    return routes;
 }
 
 static void TraceScreenChange(const char* where, float before)

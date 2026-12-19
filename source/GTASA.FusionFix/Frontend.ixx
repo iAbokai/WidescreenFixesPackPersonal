@@ -687,8 +687,12 @@ public:
                     const float screenAspect = static_cast<float>(Width) / static_cast<float>(Height);
                     const float fAspectRatio = HUD_ASPECT_RATIO(screenAspect);
 
+                    // (1 for every screen that is not taller than it is wide)
+                    const float fYFactor = HUD_Y_FACTOR(screenAspect);
+
                     fHUDWidth = INV_SCREEN_WIDTH(fAspectRatio);
-                    fHUDHeight = INV_DEFAULT_SCREEN_HEIGHT_MENU;
+                    fHUDHeight = INV_DEFAULT_SCREEN_HEIGHT_MENU * fYFactor;
+                    fCrosshairsHeight = (1.0f / 480.0f) * fYFactor;
 
                     fHUDWidth *= std::clamp(fHudWidthScale, 0.25f, 4.0f);
                     fHUDHeight *= std::clamp(fHudHeightScale, 0.25f, 4.0f);

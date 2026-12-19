@@ -295,10 +295,15 @@ export namespace CFont
     void (__cdecl* DrawFonts)() = nullptr;
 }
 
-export namespace CHud
+namespace CHud
 {
-    SafetyHookInline shDrawScriptText = {};
-    void __cdecl DrawScriptText(char priority)
+    // The game's function is reached by more than one way when another mod wraps it (see CallRoutes): each way has a
+    // hook, and a call that goes through two of them is only moved by the first
+    constexpr size_t DrawScriptTextRoutes = 3;
+    SafetyHookInline shDrawScriptText[DrawScriptTextRoutes] = {};
+    bool insideDrawScriptText = false;
+
+    void DrawScriptTextWith(SafetyHookInline& next, char priority)
     {
         CDraw::SyncAspectRatio("CHud::DrawScriptText");
         CFont::DrawFonts();
@@ -306,7 +311,7 @@ export namespace CHud
         // move and nothing to put back (the records past the counts are never drawn)
         if (!ScriptTextCount.get() && !ScriptRectangleCount.get())
         {
-            shDrawScriptText.unsafe_ccall(priority);
+            next.unsafe_ccall(priority);
             CFont::DrawFonts();
             return;
         }
@@ -332,10 +337,41 @@ export namespace CHud
             rect.cornerA.x += offset;
             if (rect.type != 1) rect.cornerB.x += offset;
         }
-        shDrawScriptText.unsafe_ccall(priority);
+        next.unsafe_ccall(priority);
         CFont::DrawFonts();
         *ScriptTexts = texts;
         *ScriptRectangles = rectangles;
+    }
+
+    // With GTASA.FusionFix.trace: the first calls that have something to draw, and by which way they came
+    static void TraceDrawScriptText(size_t route, char priority, bool nested)
+    {
+        static int lines = 0;
+        if (lines >= 24 || (!ScriptTextCount.get() && !ScriptRectangleCount.get()))
+            return;
+        ++lines;
+        char line[200];
+        snprintf(line, sizeof(line), "script text: way %u, priority %d, %u texts, %u rectangles, screen %dx%d, %s\r\n", static_cast<unsigned>(route), priority,
+            static_cast<unsigned>(ScriptTextCount.get()), static_cast<unsigned>(ScriptRectangleCount.get()), RsGlobal->width, RsGlobal->height, nested ? "inside another way" : "first way");
+        TraceLine(line);
+    }
+
+    template<size_t Route>
+    void __cdecl DrawScriptText(char priority)
+    {
+        if (TraceEnabled())
+            TraceDrawScriptText(Route, priority, insideDrawScriptText);
+        if (insideDrawScriptText)
+        {
+            shDrawScriptText[Route].unsafe_ccall(priority);
+            return;
+        }
+        struct Scope
+        {
+            Scope() { insideDrawScriptText = true; }
+            ~Scope() { insideDrawScriptText = false; }
+        } scope;
+        DrawScriptTextWith(shDrawScriptText[Route], priority);
     }
 }
 
@@ -523,8 +559,23 @@ public:
             auto pattern = hook::pattern("E8 ? ? ? ? A0 ? ? ? ? 84 C0 74 ? A0 ? ? ? ? 84 C0 75 ? E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? E8");
             CFont::DrawFonts = (decltype(CFont::DrawFonts))injector::GetBranchDestination(pattern.get_first(0)).as_int();
 
+            // CHud::DrawScriptText (0x58C080): called after the fade (0x58D552) and by CHud::Draw (0x58FCE4)
             pattern = hook::pattern("E8 ? ? ? ? 83 C4 ? A0 ? ? ? ? 84 C0 75 ? E8");
-            CHud::shDrawScriptText = safetyhook::create_inline(injector::GetBranchDestination(pattern.get_first()).as_int(), CHud::DrawScriptText);
+            const auto scriptTextRoutes = CallRoutes(reinterpret_cast<uintptr_t>(pattern.get_first()), { 0x58D552, 0x58FCE4 }, 0x58C080);
+            static void (__cdecl* const scriptTextDetours[CHud::DrawScriptTextRoutes])(char) = { CHud::DrawScriptText<0>, CHud::DrawScriptText<1>, CHud::DrawScriptText<2> };
+            for (size_t i = 0; i < scriptTextRoutes.size() && i < CHud::DrawScriptTextRoutes; ++i)
+            {
+                try
+                {
+                    CHud::shDrawScriptText[i] = safetyhook::create_inline(scriptTextRoutes[i], scriptTextDetours[i]);
+                }
+                catch (...)
+                {
+                    char line[120];
+                    snprintf(line, sizeof(line), "Hud.ixx: no hook could be made at 0x%X\r\n", static_cast<unsigned>(scriptTextRoutes[i]));
+                    WFP::AppendLog(line);
+                }
+            }
 
             pattern = hook::pattern("E8 ? ? ? ? EB ? 8B CD E8 ? ? ? ? EB");
             shPrintRadioStationList = safetyhook::create_inline(injector::GetBranchDestination(pattern.get_first()).as_int(), PrintRadioStationList);

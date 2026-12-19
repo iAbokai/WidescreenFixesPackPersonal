@@ -106,6 +106,11 @@ public:
     static float GetSpriteScale() { return ms_fSpriteScale; }
 
     static float FindAspectRatio();
+    // What the HUD and the menus are made from (the offsets, the scales in the game's code) follows the screen's size.
+    // The game tells it once per frame, but a mod that draws the game for several screens (New 2 Player Deluxe gives
+    // each its own size) changes the size in between: whoever is about to draw asks for it to be made again here, which
+    // does nothing while the size is the one it was made for. `where` names the caller in the trace (see Draw.ixx)
+    static void SyncAspectRatio(const char* where);
     static float ConvertFOV(float fov);
     static float ConvertFOVforCutscene(float fov);
     static float ConvertFOVInverse(float fov);
@@ -119,7 +124,8 @@ public:
         lastScreenWidth = RsGlobal->width;
         lastScreenHeight = RsGlobal->height;
 
-        fWidescreenHudOffset43 = CalculateWidescreenOffset(SCREEN_HEIGHT * (4.0f / 3.0f), SCREEN_HEIGHT, SCREEN_WIDTH, SCREEN_HEIGHT, 0.0, true);
+        // (a screen taller than it is wide has the HUD laid out over its width: nothing to center, see common.h)
+        fWidescreenHudOffset43 = ratio < 1.0f ? 0.0f : CalculateWidescreenOffset(SCREEN_HEIGHT * (4.0f / 3.0f), SCREEN_HEIGHT, SCREEN_WIDTH, SCREEN_HEIGHT, 0.0, true);
 
         fWidescreenHudOffset = GetConstraintOffset(fHudAspectRatioConstraint, 0.0f);
 
@@ -280,6 +286,55 @@ export namespace MenuCanvas
 float CDraw::FindAspectRatio()
 {
     return SCREEN_WIDTH / SCREEN_HEIGHT;
+}
+
+// An empty GTASA.FusionFix.trace file next to the plugin turns on GTASA.FusionFix.trace.log: the first screen sizes the
+// fix is asked to follow, and who noticed (a diagnostic for mods that draw several screens; without the file nothing
+// is written)
+export bool TraceEnabled()
+{
+    static const bool enabled = []()
+    {
+        char path[MAX_PATH];
+        return WFP::LogPath(path, ".trace") && GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
+    }();
+    return enabled;
+}
+
+export void TraceLine(const char* line)
+{
+    static int lines = 0;
+    if (!TraceEnabled() || lines >= 400)
+        return;
+    if (!lines++)
+        WFP::RemoveLog(".trace.log");
+    WFP::AppendLog(line, ".trace.log");
+}
+
+static void TraceScreenChange(const char* where, float before)
+{
+    // (a mod that draws two screens changes the size twice a frame: the first sixty are enough)
+    static int lines = 0;
+    if (!TraceEnabled() || lines >= 60)
+        return;
+    ++lines;
+    char line[256];
+    snprintf(line, sizeof(line), "%s: screen %dx%d, ratio %.4f (was %.4f), HUD offsets now %.1f / %.1f\r\n",
+        where ? where : "?", RsGlobal->width, RsGlobal->height, CDraw::GetAspectRatio(), before, fWidescreenHudOffset43, fWidescreenHudOffset);
+    TraceLine(line);
+}
+
+void CDraw::SyncAspectRatio(const char* where)
+{
+    // The menu canvas narrows the size on purpose and keeps the real ratio for everything else
+    if (MenuCanvas::Depth)
+        return;
+    const float ratio = FindAspectRatio();
+    if (ms_fAspectRatio == ratio && lastScreenWidth == RsGlobal->width && lastScreenHeight == RsGlobal->height)
+        return;
+    const float before = ms_fAspectRatio;
+    SetAspectRatio(ratio);
+    TraceScreenChange(where, before);
 }
 
 float CDraw::ConvertFOV(float hfov)

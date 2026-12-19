@@ -40,8 +40,8 @@ public:
             if (bTransparentMenu <= 0)
                 return;
 
-            // A mod that replaces the game's menus (TrueMenu, N2PD) draws the menu background its own way
-            if (Coop::MenuModLoaded())
+            // A mod that replaces the game's menus (TrueMenu) draws the menu background its own way
+            if (Coop::MenuReplaced())
                 return;
 
             auto pattern = hook::pattern("E8 ? ? ? ? 0F B6 15 ? ? ? ? 50");

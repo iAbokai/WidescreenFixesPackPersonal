@@ -1136,9 +1136,9 @@ public:
     {
         WFP::onGameInitEvent() += WFP_HERE | []()
         {
-            // A mod that replaces the game's menus (TrueMenu, N2PD) owns their rows and screens: the fix's rows are not
-            // added to them (its settings stay in the .cfg and in the ASI settings' own menu)
-            if (Coop::MenuModLoaded())
+            // A mod that replaces the game's menus (TrueMenu) owns their rows and screens: the fix's rows are not added to
+            // them (its settings stay in the .cfg and in the ASI settings' own menu)
+            if (Coop::MenuReplaced())
                 return;
 
             auto screens = hook::pattern("0F BE 86 ? ? ? ? 8B 4E 54 69 C0 E2 00 00 00 8D 14 C9 0F B6 94 50");

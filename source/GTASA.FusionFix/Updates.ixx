@@ -28,11 +28,12 @@ public:
         // Found before other modules hook these functions
         WFP::onInitEvent() += WFP_HERE | []()
         {
-            // gGameState, read by WinMain; CHud::SetHelpMessage
+            // gGameState, read by WinMain; CHud::SetHelpMessage. Mods that hook those places before this runs (New 2
+            // Player Deluxe and TrueMenu do) change the bytes the patterns look for: the game's own addresses are used then
             auto state = hook::pattern("A1 ? ? ? ? 83 F8 09 0F 87 ? ? ? ? FF 24 85 ? ? ? ? ? ? E8");
             auto help = hook::pattern("A0 ? ? ? ? 84 C0 0F 85 4F");
-            GameState.SetAddress(*state.get_first<int32_t*>(1));
-            SetHelpMessage = reinterpret_cast<decltype(SetHelpMessage)>(help.get_first());
+            GameState.SetAddress(!state.empty() ? *state.get_first<int32_t*>(1) : reinterpret_cast<int32_t*>(0xC8D4C0));
+            SetHelpMessage = reinterpret_cast<decltype(SetHelpMessage)>(!help.empty() ? help.get_first() : reinterpret_cast<void*>(0x588BE0));
         };
 
         WFP::onGameInitEvent() += WFP_HERE | []()

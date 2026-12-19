@@ -246,8 +246,8 @@ public:
                 injector::WriteMemory(addr, &DefaultResXInv, true);
             }
 
-            // The game's own menu code: a mod that replaces the menus (TrueMenu, N2PD) is not patched here
-            if (!Coop::MenuModLoaded())
+            // The game's own menu code: a mod that replaces the menus (TrueMenu) is not patched here
+            if (!Coop::MenuReplaced())
             {
                 //Menu helper text
                 pattern = hook::pattern("E8 ? ? ? ? 51 ? ? ? ? ? ? ? ? 83 C4 ? 5F");
@@ -282,7 +282,8 @@ public:
 
             auto UpdateMenuLayout = [](int Width, int Height)
             {
-                float fAspectRatio = static_cast<float>(Width) / static_cast<float>(Height);
+                const float screenAspect = static_cast<float>(Width) / static_cast<float>(Height);
+                const float fAspectRatio = HUD_ASPECT_RATIO(screenAspect);
 
                 ResXInvRef = INV_SCREEN_WIDTH(fAspectRatio);
                 ResYInvRef = INV_DEFAULT_SCREEN_HEIGHT_MENU;
@@ -683,7 +684,8 @@ public:
 
                 onResChange() += [](int Width, int Height)
                 {
-                    float fAspectRatio = static_cast<float>(Width) / static_cast<float>(Height);
+                    const float screenAspect = static_cast<float>(Width) / static_cast<float>(Height);
+                    const float fAspectRatio = HUD_ASPECT_RATIO(screenAspect);
 
                     fHUDWidth = INV_SCREEN_WIDTH(fAspectRatio);
                     fHUDHeight = INV_DEFAULT_SCREEN_HEIGHT_MENU;
@@ -691,7 +693,7 @@ public:
                     fHUDWidth *= std::clamp(fHudWidthScale, 0.25f, 4.0f);
                     fHUDHeight *= std::clamp(fHudHeightScale, 0.25f, 4.0f);
 
-                    fWeaponIconScaleX = 0.17343046f / (CDraw::GetAspectRatio() / (4.0f / 3.0f));
+                    fWeaponIconScaleX = 0.17343046f / (HUD_ASPECT_RATIO(CDraw::GetAspectRatio()) / (4.0f / 3.0f));
                     fWeaponIconScaleX *= std::clamp(fHudWidthScale, 0.25f, 4.0f);
                 };
 

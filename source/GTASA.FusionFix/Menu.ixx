@@ -990,7 +990,7 @@ public:
             FixOptions::OnLimiterRestored(NativeRows::ApplyLimiter);
 
             // The rows, texts and drawing of the game's menu are the other mod's from here on (Coop.ixx)
-            if (Coop::MenuModLoaded())
+            if (Coop::MenuReplaced())
                 return;
 
             auto pattern = hook::pattern("B9 ? ? ? ? ? ? ? E8 ? ? ? ? 50 E8 ? ? ? ? 83 C4 ? 8B 46");

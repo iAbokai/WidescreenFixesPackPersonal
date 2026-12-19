@@ -259,7 +259,7 @@ public:
     {
         WFP::onInitEvent() += WFP_HERE | []()
         {
-            if (!Coop::MenuModLoaded())
+            if (!Coop::MenuReplaced())
                 MenuConstraintHooks::Locate();
         };
 
@@ -273,8 +273,9 @@ public:
                 MenuCanvas::Constraint = ParseWidescreenHudOffset(FixSettings().String("MAIN.MenuAspectRatioConstraint"));
                 if (MenuCanvas::Constraint && !std::isfinite(*MenuCanvas::Constraint))
                     MenuCanvas::Constraint.reset();
-                // A mod that replaces the game's menus (TrueMenu, N2PD) draws them on the whole screen
-                if (Coop::MenuModLoaded())
+                // A mod that replaces the game's menus (TrueMenu) draws them on the whole screen, and N2PD sizes the screen
+                // itself
+                if (Coop::MenuReplaced() || Coop::N2PDLoaded())
                     MenuCanvas::Constraint.reset();
                 static bool installed = false;
                 if (MenuCanvas::Constraint && !installed)

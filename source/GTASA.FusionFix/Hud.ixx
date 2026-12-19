@@ -2,6 +2,7 @@ module;
 
 #include <stdafx.h>
 #include <algorithm>
+#include <cmath>
 #include "common.h"
 #include "FixSettings.hpp"
 #include "callargs.h"
@@ -299,6 +300,7 @@ export namespace CHud
     SafetyHookInline shDrawScriptText = {};
     void __cdecl DrawScriptText(char priority)
     {
+        CDraw::SyncAspectRatio("CHud::DrawScriptText");
         CFont::DrawFonts();
         // Most frames queue no script text and no rectangle: the game draws nothing of them, so there is nothing to
         // move and nothing to put back (the records past the counts are never drawn)
@@ -396,32 +398,39 @@ static_assert(offsetof(ScriptMenu, position) == 0x40C);
 GameRef<std::array<ScriptMenu*, 2>> ScriptMenus;
 GameRef<std::array<bool, 2>> ScriptMenusInUse;
 std::array<SafetyHookInline, 2> ScriptMenuDrawHooks;
-// A panel that only shows results (the schools' certificates): not one to choose from, with a background, and standing in
-// the middle of the screen rather than at one of its sides
-static bool IsResultTable(const ScriptMenu& panel)
-{
-    return panel.type != 1 && panel.background && panel.columns > 0 && panel.rows > 0 &&
-        !std::ranges::any_of(panel.interactive, [](bool interactive) { return interactive; });
-}
-
 // The width of the black background the game draws for a standard panel (0x580E00): its columns, and a margin that is a
 // share of the screen width. The two scales of that margin are the operands the game's code has now, which Frontend may
 // have replaced
 static float GetScriptPanelWidth(const ScriptMenu& panel)
 {
-    const auto operand = [](uintptr_t instruction)
+    // (`fmul dword ptr [address]`: where another mod has changed the instruction, the game's own value is used)
+    const auto operand = [](uintptr_t instruction, float original)
     {
-        return **reinterpret_cast<const float* const*>(instruction + 2);
+        const auto bytes = reinterpret_cast<const uint8_t*>(instruction);
+        return bytes[0] == 0xD8 && bytes[1] == 0x0D ? **reinterpret_cast<const float* const*>(instruction + 2) : original;
     };
     float width = 0.0f;
     for (size_t column = 0; column < std::min<size_t>(panel.columns, 4); ++column)
         width += panel.columnWidth[column];
-    return width + SCREEN_WIDTH * operand(0x580F16) * operand(0x580F1C);
+    return width + SCREEN_WIDTH * operand(0x580F16, 1.0f / 640.0f) * operand(0x580F1C, 20.0f);
+}
+
+// A standard panel with a background that stands in the middle of the screen, as the schools' results do: the script
+// puts such a panel's left edge where the whole of it comes out a little off the middle, while the medal and the titles
+// above it are centered. Only a panel that is nearly centered is moved (by a few units): side by side tables are not
+static bool IsCenteredPanel(const ScriptMenu& panel, float scaleX)
+{
+    if (panel.type != 0 || !panel.background || panel.columns == 0 || panel.rows == 0)
+        return false;
+    const float left = panel.position.x / scaleX;
+    const float middle = left + GetScriptPanelWidth(panel) / scaleX * 0.5f;
+    return std::abs(middle - 320.0f) <= 45.0f;
 }
 
 template<size_t Index>
 void __cdecl DisplayScriptMenu(uint8_t id, uint8_t bright)
 {
+    CDraw::SyncAspectRatio("CMenuSystem::Display");
     auto panel = id < 2 ? (*ScriptMenus)[id] : nullptr;
     float offset = -fWidescreenHudOffset43;
     if (panel && !FrontendMenuManager->m_bDrawingMap)
@@ -431,7 +440,24 @@ void __cdecl DisplayScriptMenu(uint8_t id, uint8_t bright)
         const float x = panel->position.x / SCREEN_SCALE_X(1.0f);
         if (x < 160.0f) offset = GetScriptLeftOffset();
         else if (x > 480.0f) offset = -2.0f * fWidescreenHudOffset43 + fWidescreenHudOffset;
-        else if (IsResultTable(*panel)) offset = (SCREEN_WIDTH - GetScriptPanelWidth(*panel)) * 0.5f - panel->position.x;
+        else if (IsCenteredPanel(*panel, SCREEN_SCALE_X(1.0f))) offset = (SCREEN_WIDTH - GetScriptPanelWidth(*panel)) * 0.5f - panel->position.x;
+        if (TraceEnabled())
+        {
+            // What the panel is, once for each change of its place or of the offset
+            static float lastLeft = -1.0f, lastOffset = -1.0f;
+            static int lines = 0;
+            if (lines < 24 && (lastLeft != x || lastOffset != offset))
+            {
+                ++lines;
+                lastLeft = x;
+                lastOffset = offset;
+                char line[320];
+                snprintf(line, sizeof(line), "panel %u: type %u, %u columns x %u rows, interactive %d%d%d%d, background %d, left %.1f units, width %.1f px, offset %.1f px\r\n",
+                    id, panel->type, panel->columns, panel->rows, panel->interactive[0], panel->interactive[1], panel->interactive[2], panel->interactive[3],
+                    panel->background, x, GetScriptPanelWidth(*panel), offset);
+                TraceLine(line);
+            }
+        }
     }
     else if (FrontendMenuManager->m_bDrawingMap)
         offset = 0.0f;
@@ -478,6 +504,15 @@ void __fastcall PrintBriefs(CMenuManager* menu, void* edx)
     shPrintBriefs.unsafe_fastcall(menu, edx);
 }
 
+// CHud::Draw runs once for each screen a mod such as New 2 Player Deluxe draws, with that screen's size: what the HUD is
+// made from follows it first
+SafetyHookInline shDrawHud = {};
+void __cdecl DrawHud()
+{
+    CDraw::SyncAspectRatio("CHud::Draw");
+    shDrawHud.unsafe_ccall();
+}
+
 class Hud
 {
 public:
@@ -499,6 +534,12 @@ public:
 
             pattern = hook::pattern("E8 ? ? ? ? EB ? 8B CD E8 ? ? ? ? 84 DB");
             shPrintBriefs = safetyhook::create_inline(injector::GetBranchDestination(pattern.get_first()).as_int(), PrintBriefs);
+
+            // Render2dStuff's call to CHud::Draw
+            // (only where it is found: the rest of the HUD does not depend on it)
+            pattern = hook::pattern("B9 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? B9 88 17 BA 00");
+            if (!pattern.empty())
+                shDrawHud = safetyhook::create_inline(injector::GetBranchDestination(pattern.get_first(10)).as_int(), DrawHud);
 
             pattern = hook::pattern("E8 ? ? ? ? 83 C4 ? 8B 7C 24 ? 85 FF 0F 84 ? ? ? ? ? ? ? 0F 84");
             hbDrawRect.fun = injector::MakeCALL(pattern.get_first(), DrawRect, true).get();

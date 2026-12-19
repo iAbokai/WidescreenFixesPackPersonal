@@ -225,8 +225,9 @@ public:
             if (FixSettings().Bool("MAIN.SkipIntro"))
             {
                 // SilentPatch can replace the splash case after this jump table.
+                // (a mod that hooks the game's main loop, such as New 2 Player Deluxe, changes the bytes of the pattern)
                 pattern = hook::pattern("A1 ? ? ? ? 83 F8 09 0F 87 ? ? ? ? FF 24 85 ? ? ? ? ? ? E8");
-                GameRef<int32_t> gGameState(*pattern.get_first<int32_t*>(1));
+                GameRef<int32_t> gGameState(!pattern.empty() ? *pattern.get_first<int32_t*>(1) : reinterpret_cast<int32_t*>(0xC8D4C0));
                 if (*gGameState == 0)
                     *gGameState = 5;
             }

@@ -6,15 +6,16 @@ module;
 
 export module Coop;
 
-// New 2 Player Deluxe (N2PD.asi) draws the game once for each player's screen and changes the menus; TrueMenu replaces
-// them. What of this fix assumes one whole picture, or patches the game's menu code, keeps out of their way while one of
-// them is loaded
+// New 2 Player Deluxe (N2PD.asi) draws the game once for each player's screen: it gives the game each screen's size, one
+// after the other, and what the fix makes from the screen's size follows it (CDraw::SyncAspectRatio). TrueMenu replaces
+// the game's menus altogether: while it is loaded the fix leaves the menu code alone
 export namespace Coop
 {
-    // A plugin that replaces the game's menus (TrueMenu, New 2 Player Deluxe) is loaded: asked once, after the plugins
-    // have loaded. The fix then leaves the menu code alone (its own rows, the menu map, the transparent menu, the menu
-    // canvas, the menu frame rate limit), and keeps every screen fix of the game itself
-    bool MenuModLoaded()
+    // TrueMenu (or another plugin that replaces the game's menus) is loaded: asked once, after the plugins have loaded.
+    // The fix's own menu rows, the menu map, the transparent menu, the menu canvas, the menu frame rate limit and its
+    // menu-only scaling patches are then not applied, and every screen fix of the game itself stays. New 2 Player Deluxe
+    // keeps the game's menus: the fix works in them as it does alone
+    bool MenuReplaced()
     {
         static const bool loaded = []()
         {
@@ -28,7 +29,7 @@ export namespace Coop
                 std::wstring name = entry.szModule;
                 for (auto& c : name)
                     c = static_cast<wchar_t>(towlower(c));
-                found = name.find(L"truemenu") != std::wstring::npos || name.find(L"n2pd") != std::wstring::npos;
+                found = name.find(L"truemenu") != std::wstring::npos;
             }
             CloseHandle(snapshot);
             return found;

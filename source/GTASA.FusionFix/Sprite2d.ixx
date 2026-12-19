@@ -287,7 +287,10 @@ void __fastcall Draw1(CSprite2d* sprite2d, void* edx, CRect* rect, CRGBA* col)
     bool needsPillarbox43 = g_hasTexture && IsPillarbox43Texture(sprite2d->m_pTexture->name);
 
     if (needsPillarbox43)
+    {
+        CDraw::SyncAspectRatio("4:3 background");
         DrawPillarBars43();
+    }
 
     //bool isCover = g_isFullscreen && g_hasTexture
     //    && sprite2d->m_pTexture->name

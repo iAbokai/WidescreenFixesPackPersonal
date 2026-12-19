@@ -134,8 +134,8 @@ public:
     {
         WFP::onGameInitEvent() += WFP_HERE | []()
         {
-            // A mod that replaces the game's menus (TrueMenu, N2PD) draws the map its own way
-            if (Coop::MenuModLoaded())
+            // A mod that replaces the game's menus (TrueMenu) draws the map its own way
+            if (Coop::MenuReplaced())
                 return;
 
             bFullscreenMap = FixSettings().Bool("MISC.FullscreenMap");

@@ -399,11 +399,69 @@ void __cdecl DrawHudElement()
     HudDrawHooks[Index].unsafe_ccall();
 }
 
+// With a maximum health above 100 the game widens the health bar into a row of its own below the weapon icon, and pushes
+// the money, the wanted stars and the timers down by 12 units to make room for it. MAIN.WeaponIconFollowsHealth lets the
+// icon make the room instead: at the default health it is as tall as in the original game, above it the icon has the
+// fixed height (the ammo moves up with it) and nothing is pushed down. The game decides by a byte of the player's data,
+// compared with 101 in three places; these are pointed at a value that is never reached to keep every row in place.
+namespace WeaponIconLayout
+{
+    constexpr float OriginalIconHeight = 58.0f; // HUD units
+    constexpr float FixedIconHeight = 47.0f;
+    constexpr float OriginalAmmoOffset = 43.0f; // the ammo's distance below the icon's top
+    constexpr float OriginalHealthLimit = 101.0f; // the game pushes the rows down from this maximum health
+    constexpr float NeverPushedDown = 256.0f; // more than the byte can hold
+
+    bool Available = false; // every place it needs was found
+    bool Enabled = false;
+    float HealthLimit = OriginalHealthLimit;
+    float AmmoOffset[2] = { OriginalAmmoOffset, OriginalAmmoOffset }; // the player's and the second player's
+
+    void Apply()
+    {
+        Enabled = Available && FixSettings().Bool("MAIN.WeaponIconFollowsHealth");
+        HealthLimit = Enabled ? NeverPushedDown : OriginalHealthLimit;
+        if (!Enabled)
+        {
+            fWeaponIconHeight = FixedIconHeight;
+            AmmoOffset[0] = AmmoOffset[1] = OriginalAmmoOffset;
+        }
+    }
+
+    // CWorld::Players: the ped at +0 and the maximum health (in percent) at +0x14F, 0x190 bytes apart
+    void Update(void* ped)
+    {
+        int player = 0;
+        for (int i = 0; i < 2; ++i)
+        {
+            if (*reinterpret_cast<void**>(0xB7CD98 + i * 0x190) == ped)
+            {
+                player = i;
+                break;
+            }
+        }
+        const bool raised = *reinterpret_cast<uint8_t*>(0xB7CD98 + player * 0x190 + 0x14F) >= static_cast<uint8_t>(OriginalHealthLimit);
+        fWeaponIconHeight = raised ? FixedIconHeight : OriginalIconHeight;
+        AmmoOffset[player] = OriginalAmmoOffset - (OriginalIconHeight - fWeaponIconHeight);
+    }
+
+    // Points the operand of an x87 instruction (opcode and the original address checked first) at our own value
+    bool Redirect(uintptr_t instruction, uint16_t opcode, uint32_t original, const void* value)
+    {
+        if (injector::ReadMemory<uint16_t>(instruction, true) != opcode || injector::ReadMemory<uint32_t>(instruction + 2, true) != original)
+            return false;
+        injector::WriteMemory<const void*>(instruction + 2, value, true);
+        return true;
+    }
+}
+
 // CHud::DrawWeaponIcon draws the weapon's icon as a sprite at a pixel position, not through the HUD's offset: the
 // offset moves the position instead (the fist's picture too, so it isn't moved twice)
 injector::hook_back<void(__cdecl*)(void*, int, int, float)> hbDrawWeaponIcon;
 void __cdecl DrawWeaponIcon(void* ped, int x, int y, float alpha)
 {
+    if (WeaponIconLayout::Enabled)
+        WeaponIconLayout::Update(ped);
     float offset = g_drawOffsetX;
     g_drawOffsetX = 0.0f;
     hbDrawWeaponIcon.fun(ped, x + int(std::lround(offset)), y, alpha);
@@ -653,6 +711,23 @@ public:
             {
                 hbDrawWeaponIcon.fun = injector::MakeCALL(icon1.get_first(), DrawWeaponIcon, true).get();
                 injector::MakeCALL(icon2.get_first(), DrawWeaponIcon, true);
+            }
+            // The three maximum health comparisons (CHud::GetYPosBasedOnHealth, the timers, the wanted stars) and the
+            // two places that put the ammo below the icon's top
+            {
+                bool ok = true;
+                for (uintptr_t compare : { 0x588B7E, 0x58B46A, 0x58DE18 })
+                    ok = WeaponIconLayout::Redirect(compare, 0x1DD8, 0x866BB4, &WeaponIconLayout::HealthLimit) && ok;
+                ok = WeaponIconLayout::Redirect(0x58F9E4, 0x0DD8, 0x866C78, &WeaponIconLayout::AmmoOffset[0]) && ok;
+                ok = WeaponIconLayout::Redirect(0x58FA71, 0x0DD8, 0x866C78, &WeaponIconLayout::AmmoOffset[1]) && ok;
+                if (ok)
+                {
+                    WeaponIconLayout::Available = true;
+                    WeaponIconLayout::Apply();
+                    OnSettingChange("MAIN.WeaponIconFollowsHealth", []() { WeaponIconLayout::Apply(); });
+                }
+                else
+                    WFP::AppendLog("Hud.ixx: the weapon icon layout could not be set up\r\n");
             }
             pattern = hook::pattern("A1 ? ? ? ? 83 EC 34 83 F8 01 0F 84 ? ? ? ? 83 F8 02");
             HudDrawHooks[1] = safetyhook::create_inline(pattern.get_first(), DrawHudElement<1, true>);

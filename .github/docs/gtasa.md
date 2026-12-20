@@ -72,8 +72,8 @@
 <tr>
 <td width="58%" valign="middle">
 
-- **HUD Scaling** - configurable width and height scale for the HUD, radar and subtitles
-- **Weapon Icon** - the weapon icon keeps its proportions
+- **HUD Scaling** - configurable width and height scale for the HUD, radar and subtitles, and one more for the top-right block (clock, weapon, bars, money, wanted stars) on top of the HUD's; 1.0 keeps the HUD's size
+- **Weapon Icon** - the weapon icon keeps its proportions; optionally it is as tall as in the original game at the default maximum health, and shorter with its ammo moving up when the maximum health is raised, so the money and wanted stars stay in place instead of being pushed down
 
 </td>
 <td width="42%" valign="middle" align="center">

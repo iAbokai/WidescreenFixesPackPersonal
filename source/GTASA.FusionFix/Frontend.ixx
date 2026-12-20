@@ -23,6 +23,9 @@ export ProtectedGameRef<float> ScaledResXRef;
 export ProtectedGameRef<float> ResXInvRef;
 export ProtectedGameRef<float> ResYInvRef;
 
+// The weapon icon's height in HUD units: the fixed one, as wide as the icon is. The HUD can change it per player (Hud.ixx).
+export float fWeaponIconHeight = 47.0f;
+
 std::vector<std::pair<float, float>> vHudScalePtrs;
 
 injector::hook_back<float(__stdcall*)(float)> hbStretchX;
@@ -147,6 +150,9 @@ public:
             // The HUD's, radar's and subtitles' sizes follow their settings while the game runs
             static auto& fHudWidthScale = settings.Float("MAIN.HudWidthScale");
             static auto& fHudHeightScale = settings.Float("MAIN.HudHeightScale");
+            // The top-right block (clock, weapon, bars, money, wanted stars) scales by these on top of the HUD's
+            static auto& fHudTopRightWidthScale = settings.Float("MAIN.HudTopRightWidthScale");
+            static auto& fHudTopRightHeightScale = settings.Float("MAIN.HudTopRightHeightScale");
             static auto& fRadarWidth = settings.Float("MAIN.RadarWidth");
             static auto& fRadarHeight = settings.Float("MAIN.RadarHeight");
             static auto& fSubtitlesScale = settings.Float("MAIN.SubtitlesScale");
@@ -397,6 +403,8 @@ public:
             {
                 OnSettingChange("MAIN.HudWidthScale", []() { CDraw::Refresh(); });
                 OnSettingChange("MAIN.HudHeightScale", []() { CDraw::Refresh(); });
+                OnSettingChange("MAIN.HudTopRightWidthScale", []() { CDraw::Refresh(); });
+                OnSettingChange("MAIN.HudTopRightHeightScale", []() { CDraw::Refresh(); });
 
                 uintptr_t m_dwHUDWidth[] =
                 {
@@ -620,17 +628,23 @@ public:
 
                 static float fHUDWidth = 1.0f / 640.0f;
                 static float fHUDHeight = 1.0f / 448.0f;
+                // The same, times the top-right block's own scale
+                static float fHUDWidthTR = 1.0f / 640.0f;
+                static float fHUDHeightTR = 1.0f / 448.0f;
+
+                // Entries 0-29 of both lists are the top-right block: clock, money, bars, weapon icon, ammo, wanted stars
+                constexpr int TopRightEntries = 30;
 
                 for (int i = 0; i < sizeof(m_dwHUDWidth) / sizeof(const void*); i++)
                 {
                     if (m_dwHUDWidth[i] != NULL)
-                        injector::WriteMemory<const void*>(m_dwHUDWidth[i] + 0x2, &fHUDWidth, true);
+                        injector::WriteMemory<const void*>(m_dwHUDWidth[i] + 0x2, i < TopRightEntries ? &fHUDWidthTR : &fHUDWidth, true);
                 }
 
                 for (int i = 0; i < sizeof(m_dwHUDHeight) / sizeof(const void*); i++)
                 {
                     if (m_dwHUDHeight[i] != NULL)
-                        injector::WriteMemory<const void*>(m_dwHUDHeight[i] + 0x2, &fHUDHeight, true);
+                        injector::WriteMemory<const void*>(m_dwHUDHeight[i] + 0x2, i < TopRightEntries ? &fHUDHeightTR : &fHUDHeight, true);
                 }
 
                 static float fWeaponIconScaleX = 0.17343046f;
@@ -638,8 +652,9 @@ public:
                 injector::WriteMemory<const void*>(0x58F9F5 + 2, &fWeaponIconScaleX, true); // Ammo 1
                 injector::WriteMemory<const void*>(0x58FA8E + 2, &fWeaponIconScaleX, true); // Ammo 2
 
-                injector::WriteMemory(0x58D94B + 2, 0x866C4C, true);
-                injector::WriteMemory(0x58D894 + 2, 0x866C4C, true);
+                // The icon's height: 47 units, as wide as it is (the original's is 58); see fWeaponIconHeight
+                injector::WriteMemory<const void*>(0x58D94B + 2, &fWeaponIconHeight, true);
+                injector::WriteMemory<const void*>(0x58D894 + 2, &fWeaponIconHeight, true);
 
                 int m_dwCrosshairHeight[] = {
                               0x58E7E4,
@@ -697,8 +712,13 @@ public:
                     fHUDWidth *= std::clamp(fHudWidthScale, 0.25f, 4.0f);
                     fHUDHeight *= std::clamp(fHudHeightScale, 0.25f, 4.0f);
 
+                    // The top-right block follows the HUD's scale, times its own (1.0 changes nothing)
+                    const float fTopRightWidth = std::clamp(fHudTopRightWidthScale, 0.25f, 4.0f);
+                    fHUDWidthTR = fHUDWidth * fTopRightWidth;
+                    fHUDHeightTR = fHUDHeight * std::clamp(fHudTopRightHeightScale, 0.25f, 4.0f);
+
                     fWeaponIconScaleX = 0.17343046f / (HUD_ASPECT_RATIO(CDraw::GetAspectRatio()) / (4.0f / 3.0f));
-                    fWeaponIconScaleX *= std::clamp(fHudWidthScale, 0.25f, 4.0f);
+                    fWeaponIconScaleX *= std::clamp(fHudWidthScale, 0.25f, 4.0f) * fTopRightWidth;
                 };
 
                 CallbackHandler::RegisterCallback(L"CLEO+.cleo", InitCleoFix);

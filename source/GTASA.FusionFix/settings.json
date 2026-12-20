@@ -117,6 +117,62 @@
       }
     },
     {
+      "id": "MAIN.HudTopRightWidthScale",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.5,
+      "max": 2.0,
+      "step": 0.05,
+      "decimals": 2,
+      "label": "@hudtoprightwidth",
+      "description": "@hudtoprightwidth.description",
+      "page": "display",
+      "group": "@group.hud",
+      "control": [
+        "slider"
+      ],
+      "presets": {
+        "vanilla": 1.0,
+        "recommended": 1.0,
+        "enhanced": 1.0
+      }
+    },
+    {
+      "id": "MAIN.HudTopRightHeightScale",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.5,
+      "max": 2.0,
+      "step": 0.05,
+      "decimals": 2,
+      "label": "@hudtoprightheight",
+      "description": "@hudtoprightheight.description",
+      "page": "display",
+      "group": "@group.hud",
+      "control": [
+        "slider"
+      ],
+      "presets": {
+        "vanilla": 1.0,
+        "recommended": 1.0,
+        "enhanced": 1.0
+      }
+    },
+    {
+      "id": "MAIN.WeaponIconFollowsHealth",
+      "type": "bool",
+      "default": 1,
+      "label": "@weaponiconhealth",
+      "description": "@weaponiconhealth.description",
+      "page": "display",
+      "group": "@group.hud",
+      "presets": {
+        "vanilla": 0,
+        "recommended": 1,
+        "enhanced": 1
+      }
+    },
+    {
       "id": "MAIN.RadarWidth",
       "type": "float",
       "default": 85.5,

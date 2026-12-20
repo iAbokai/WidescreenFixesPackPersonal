@@ -173,6 +173,48 @@
       }
     },
     {
+      "id": "MAIN.ZoneNameScale",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.5,
+      "max": 2.0,
+      "step": 0.05,
+      "decimals": 2,
+      "label": "@zonenamescale",
+      "description": "@zonenamescale.description",
+      "page": "display",
+      "group": "@group.hud",
+      "control": [
+        "slider"
+      ],
+      "presets": {
+        "vanilla": 1.0,
+        "recommended": 1.0,
+        "enhanced": 1.0
+      }
+    },
+    {
+      "id": "MAIN.VehicleNameScale",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.5,
+      "max": 2.0,
+      "step": 0.05,
+      "decimals": 2,
+      "label": "@vehiclenamescale",
+      "description": "@vehiclenamescale.description",
+      "page": "display",
+      "group": "@group.hud",
+      "control": [
+        "slider"
+      ],
+      "presets": {
+        "vanilla": 1.0,
+        "recommended": 1.0,
+        "enhanced": 1.0
+      }
+    },
+    {
       "id": "MAIN.RadarWidth",
       "type": "float",
       "default": 85.5,

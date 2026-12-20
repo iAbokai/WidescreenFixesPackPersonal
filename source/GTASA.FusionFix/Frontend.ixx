@@ -153,6 +153,9 @@ public:
             // The top-right block (clock, weapon, bars, money, wanted stars) scales by these on top of the HUD's
             static auto& fHudTopRightWidthScale = settings.Float("MAIN.HudTopRightWidthScale");
             static auto& fHudTopRightHeightScale = settings.Float("MAIN.HudTopRightHeightScale");
+            // The zone and vehicle names' text, on top of the HUD's scale like the subtitles'
+            static auto& fZoneNameScale = settings.Float("MAIN.ZoneNameScale");
+            static auto& fVehicleNameScale = settings.Float("MAIN.VehicleNameScale");
             static auto& fRadarWidth = settings.Float("MAIN.RadarWidth");
             static auto& fRadarHeight = settings.Float("MAIN.RadarHeight");
             static auto& fSubtitlesScale = settings.Float("MAIN.SubtitlesScale");
@@ -405,6 +408,8 @@ public:
                 OnSettingChange("MAIN.HudHeightScale", []() { CDraw::Refresh(); });
                 OnSettingChange("MAIN.HudTopRightWidthScale", []() { CDraw::Refresh(); });
                 OnSettingChange("MAIN.HudTopRightHeightScale", []() { CDraw::Refresh(); });
+                OnSettingChange("MAIN.ZoneNameScale", []() { CDraw::Refresh(); });
+                OnSettingChange("MAIN.VehicleNameScale", []() { CDraw::Refresh(); });
 
                 uintptr_t m_dwHUDWidth[] =
                 {
@@ -631,6 +636,9 @@ public:
                 // The same, times the top-right block's own scale
                 static float fHUDWidthTR = 1.0f / 640.0f;
                 static float fHUDHeightTR = 1.0f / 448.0f;
+                // The text size of the zone and vehicle names (width, height): the HUD's, times their own scale
+                static float fZoneTextWidth = 1.0f / 640.0f, fZoneTextHeight = 1.0f / 448.0f;
+                static float fVehicleTextWidth = 1.0f / 640.0f, fVehicleTextHeight = 1.0f / 448.0f;
 
                 // Entries 0-29 of both lists are the top-right block: clock, money, bars, weapon icon, ammo, wanted stars
                 constexpr int TopRightEntries = 30;
@@ -646,6 +654,12 @@ public:
                     if (m_dwHUDHeight[i] != NULL)
                         injector::WriteMemory<const void*>(m_dwHUDHeight[i] + 0x2, i < TopRightEntries ? &fHUDHeightTR : &fHUDHeight, true);
                 }
+
+                // Only the text's size (CFont::SetScale), not where the names are placed
+                injector::WriteMemory<const void*>(0x58AD3A + 2, &fZoneTextWidth, true);
+                injector::WriteMemory<const void*>(0x58AD24 + 2, &fZoneTextHeight, true);
+                injector::WriteMemory<const void*>(0x58B09F + 2, &fVehicleTextWidth, true);
+                injector::WriteMemory<const void*>(0x58B089 + 2, &fVehicleTextHeight, true);
 
                 static float fWeaponIconScaleX = 0.17343046f;
                 injector::WriteMemory<const void*>(0x58F92D + 2, &fWeaponIconScaleX, true); // Weapon icons
@@ -716,6 +730,13 @@ public:
                     const float fTopRightWidth = std::clamp(fHudTopRightWidthScale, 0.25f, 4.0f);
                     fHUDWidthTR = fHUDWidth * fTopRightWidth;
                     fHUDHeightTR = fHUDHeight * std::clamp(fHudTopRightHeightScale, 0.25f, 4.0f);
+
+                    const float fZone = std::clamp(fZoneNameScale, 0.25f, 4.0f);
+                    const float fVehicle = std::clamp(fVehicleNameScale, 0.25f, 4.0f);
+                    fZoneTextWidth = fHUDWidth * fZone;
+                    fZoneTextHeight = fHUDHeight * fZone;
+                    fVehicleTextWidth = fHUDWidth * fVehicle;
+                    fVehicleTextHeight = fHUDHeight * fVehicle;
 
                     fWeaponIconScaleX = 0.17343046f / (HUD_ASPECT_RATIO(CDraw::GetAspectRatio()) / (4.0f / 3.0f));
                     fWeaponIconScaleX *= std::clamp(fHudWidthScale, 0.25f, 4.0f) * fTopRightWidth;

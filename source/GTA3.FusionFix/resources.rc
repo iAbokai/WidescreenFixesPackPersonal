@@ -5,3 +5,7 @@ fr ASISETTINGS_TEXT "../../text/RWGTA/fr.json"
 de ASISETTINGS_TEXT "../../text/RWGTA/de.json"
 it ASISETTINGS_TEXT "../../text/RWGTA/it.json"
 es ASISETTINGS_TEXT "../../text/RWGTA/es.json"
+
+// The dithered sky (source/Shared/RWGTA/SkyDither.hpp)
+IDR_SKYDITHER_VS RCDATA "../Shared/RWGTA/SkyDitherVS.cso"
+IDR_SKYDITHER_PS RCDATA "../Shared/RWGTA/SkyDitherPS.cso"

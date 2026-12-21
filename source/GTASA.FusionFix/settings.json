@@ -638,6 +638,19 @@
       }
     },
     {
+      "id": "GRAPHICS.SmoothSky",
+      "type": "bool",
+      "default": 1,
+      "label": "@smoothsky",
+      "description": "@smoothsky.description",
+      "page": "graphics",
+      "presets": {
+        "vanilla": 0,
+        "recommended": 1,
+        "enhanced": 1
+      }
+    },
+    {
       "id": "GRAPHICS.TransparentMenu",
       "type": "bool",
       "default": 0,

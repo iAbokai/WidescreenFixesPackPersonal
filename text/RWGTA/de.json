@@ -60,6 +60,8 @@
   "consolegamma.description": "Eine Gammakurve mit tieferem Kontrast, wie GTA IV auf der Xbox 360.",
   "speedblur": "Geschwindigkeitsunschärfe abschalten",
   "speedblur.description": "Schaltet die Bewegungsunschärfe schneller Fahrzeuge ab. Die übrige Nachbearbeitung bleibt.",
+  "smoothsky": "Glatter Himmel",
+  "smoothsky.description": "Zeichnet die Farbverläufe des Himmels mit Dithering, damit keine sichtbaren Streifen entstehen. Aus zeichnet den Himmel wie das Originalspiel.",
   "transparentmenu": "Transparentes Menü",
   "transparentmenu.description": "Zeigt das Spiel verschwommen hinter dem Pausemenü statt des Menühintergrunds.",
   "vcfullscreenbg": "Breiter Menühintergrund",

@@ -60,6 +60,8 @@
   "consolegamma.description": "Una curva de gamma con más contraste, como GTA IV en Xbox 360.",
   "speedblur": "Desactivar desenfoque de velocidad",
   "speedblur.description": "Desactiva el desenfoque de movimiento de los vehículos rápidos. El resto del posprocesado se mantiene.",
+  "smoothsky": "Cielo suave",
+  "smoothsky.description": "Dibuja los degradados de color del cielo con tramado, para que no se vean bandas. Desactivado dibuja el cielo como el juego original.",
   "transparentmenu": "Menú transparente",
   "transparentmenu.description": "Muestra el juego desenfocado detrás del menú de pausa en lugar del fondo del menú.",
   "vcfullscreenbg": "Fondo de menú panorámico",

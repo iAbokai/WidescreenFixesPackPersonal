@@ -60,6 +60,8 @@
   "consolegamma.description": "Una curva di gamma con contrasto più profondo, come GTA IV su Xbox 360.",
   "speedblur": "Disattiva sfocatura velocità",
   "speedblur.description": "Disattiva la sfocatura di movimento dei veicoli veloci. Il resto della post-elaborazione resta.",
+  "smoothsky": "Cielo uniforme",
+  "smoothsky.description": "Disegna i gradienti di colore del cielo con il dithering, così non si vedono bande. Disattivato disegna il cielo come il gioco originale.",
   "transparentmenu": "Menu trasparente",
   "transparentmenu.description": "Mostra il gioco sfocato dietro il menu di pausa invece dello sfondo del menu.",
   "vcfullscreenbg": "Sfondo menu panoramico",

@@ -60,6 +60,8 @@
   "consolegamma.description": "A gamma curve with deeper contrast, like GTA IV on the Xbox 360.",
   "speedblur": "Disable Speed Blur",
   "speedblur.description": "Turns off the motion blur overlay of fast vehicles. The other post-processing stays.",
+  "smoothsky": "Smooth Sky",
+  "smoothsky.description": "Draws the sky's color gradients with a dither, so they have no visible bands. Off draws the sky like the original game.",
   "transparentmenu": "Transparent Menu",
   "transparentmenu.description": "Shows the game blurred behind the pause menu instead of the menu's background.",
   "vcfullscreenbg": "Widescreen Menu Background",

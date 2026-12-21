@@ -2,6 +2,7 @@ module;
 
 #include <stdafx.h>
 #include "common.h"
+#include "FixSettings.hpp"
 #include "Shared/RWGTA/SkyDither.hpp"
 
 export module Sky;
@@ -22,6 +23,9 @@ static GameRef<uint32_t> indexCount;
 static SkyVertex* vertices = nullptr;
 static uint16_t* indices = nullptr;
 
+// GRAPHICS.SmoothSky: off draws the sky the game's way
+static bool smoothSky = true;
+
 static D3DMATRIX Multiply(const D3DMATRIX& a, const D3DMATRIX& b)
 {
     D3DMATRIX result{};
@@ -36,6 +40,9 @@ static D3DMATRIX Multiply(const D3DMATRIX& a, const D3DMATRIX& b)
 static injector::hook_back<void(__cdecl*)()> hbRenderSkyBuffer;
 static void __cdecl RenderSkyBuffer()
 {
+    if (!smoothSky || *indexCount == 0)
+        return hbRenderSkyBuffer.fun();
+
     static std::vector<RWGTA::SkyDither::Vertex> triangles;
     triangles.clear();
     for (uint32_t i = 0; i < *indexCount; ++i)
@@ -60,16 +67,29 @@ class Sky
 public:
     Sky()
     {
-        WFP::onGameInitEvent() += []()
+        WFP::onGameInitEvent() += WFP_HERE | []()
         {
             auto pattern = hook::pattern("83 C4 48 5F 5E 5D 5B 83 C4 64 E9");
             auto render = injector::GetBranchDestination(pattern.get_first(10)).as_int();
+
+            // The game's data is read from the code of CBrightLights::RenderOutGeometryBuffer: it has to be that code
+            // (another mod can have changed the jump). The counters, the vertices and the indices are its operands.
+            const auto code = reinterpret_cast<const uint8_t*>(render);
+            if (code[0x00] != 0xA1 || code[0x0E] != 0xA1 || code[0x18] != 0x68 || code[0x30] != 0x68)
+            {
+                WFP::AppendLog("Sky.ixx: the sky's geometry buffer was not found\r\n");
+                return;
+            }
+
             hbRenderSkyBuffer.fun = injector::MakeJMP(pattern.get_first(10), RenderSkyBuffer, true).get();
 
             indexCount.SetAddress(*reinterpret_cast<uint32_t**>(render + 0x01));
             vertexCount.SetAddress(*reinterpret_cast<uint32_t**>(render + 0x0F));
             vertices = *reinterpret_cast<SkyVertex**>(render + 0x19);
             indices = *reinterpret_cast<uint16_t**>(render + 0x31);
+
+            smoothSky = FixSettings().Bool("GRAPHICS.SmoothSky");
+            OnSettingChange("GRAPHICS.SmoothSky", []() { smoothSky = FixSettings().Bool("GRAPHICS.SmoothSky"); });
 
             WFP::onBeforeReset() += []()
             {

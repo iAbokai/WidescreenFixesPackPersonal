@@ -21,7 +21,7 @@
 - **HUD** - repositioned and scaled to match the active aspect ratio; configurable scale for HUD, radar, subtitles and weapon icons
 - **Field of View** - corrected for widescreen
 - **Cutscenes** - FOV and letterboxing adjust properly with the aspect ratio
-- **Sky** - no longer distorts in widescreen, and its color gradients are smooth, without visible bands
+- **Sky** - no longer distorts in widescreen, and optionally its color gradients are smooth, without visible bands (`SmoothSky`)
 
 </td>
 <td width="42%" valign="middle" align="center">

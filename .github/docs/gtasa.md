@@ -67,6 +67,7 @@
 - **Results tables** - a standard script panel whose middle is near the middle of the screen (the black box of the flying school result, for example) is centred on the screen instead of on the 4:3 area; menus with selectable rows (shops, the gym) keep the game's placement
 - **Trace** - for a problem that depends on another mod's screen handling, an empty file named `GTASA.FusionFix.trace` next to the plugin turns on `GTASA.FusionFix.trace.log` (at most 400 lines, rewritten at each start): the screen sizes the fix is asked to follow and who noticed, the results panel's properties, the size the game and the fix give to the first sprites (the sun and the moon among them) for each screen size, which addresses the sprite projection was hooked at, and the first script text and rectangle draws with the way they came. Without the empty file nothing is written
 - **Update Notice** - optional, off by default: tells you once in game when a newer version of the fix is out
+- **Keep Radio Station** (off in every preset) - every vehicle with a radio plays the station you listened to last (or keeps the radio off), instead of a station of its own; emergency vehicles, vehicles without a radio and stations set by a mission stay as they are
 
 </td>
 </tr>

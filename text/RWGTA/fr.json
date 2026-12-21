@@ -91,6 +91,8 @@
   "nointeriorloading.description": "Transitions sans coupure entre les intérieurs et la ville.",
   "fullscreenmap": "Carte plein écran",
   "fullscreenmap.description": "Affiche la carte du menu pause sur tout l'écran. Elle ignore le format des menus.",
+  "lockradio": "Garder la station",
+  "lockradio.description": "Chaque véhicule équipé d'une radio joue la dernière station que vous avez écoutée, au lieu de la sienne. La radio de la police et les stations choisies par les missions ne changent pas.",
   "crosshairdot": "Masquer le point du réticule",
   "crosshairdot.description": "Masque le petit point blanc du réticule de certaines armes.",
   "msaa": "Multiéchantillonnage",

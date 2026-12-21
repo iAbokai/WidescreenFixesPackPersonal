@@ -91,6 +91,8 @@
   "nointeriorloading.description": "Nahtlose Übergänge zwischen Innenräumen und der Stadt.",
   "fullscreenmap": "Vollbildkarte",
   "fullscreenmap.description": "Zeigt die Karte des Pausemenüs auf dem ganzen Bildschirm. Sie ignoriert das Menü-Seitenverhältnis.",
+  "lockradio": "Radiosender behalten",
+  "lockradio.description": "Jedes Fahrzeug mit Radio spielt den Sender, den du zuletzt gehört hast, statt seines eigenen. Polizeifunk und von Missionen gewählte Sender bleiben unverändert.",
   "crosshairdot": "Fadenkreuzpunkt ausblenden",
   "crosshairdot.description": "Blendet den kleinen weißen Punkt im Fadenkreuz einiger Waffen aus.",
   "msaa": "Multisampling",

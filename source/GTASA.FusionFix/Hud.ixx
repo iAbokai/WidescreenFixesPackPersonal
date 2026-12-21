@@ -542,7 +542,7 @@ namespace CompactHealth
         Reset();
 
         const uint8_t focus = std::min<uint8_t>(*reinterpret_cast<uint8_t*>(0xB7CD74), 1);
-        const uintptr_t player = 0xB7CD98 + focus * 0x190;
+        const uintptr_t player = 0xB7CD98u + focus * 0x190u;
         auto ped = *reinterpret_cast<uint8_t**>(player);
         const uint8_t maxHealth = *reinterpret_cast<uint8_t*>(player + 0x14F);
         const bool singlePlayer = *reinterpret_cast<void**>(0xB7CF28) == nullptr; // no second player's ped

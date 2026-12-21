@@ -72,8 +72,9 @@
 <tr>
 <td width="58%" valign="middle">
 
-- **HUD Scaling** - configurable width and height scale for the HUD, radar and subtitles, and one more for the top-right block (clock, weapon, bars, money, wanted stars) on top of the HUD's; 1.0 keeps the HUD's size; the zone and vehicle name texts have a size setting each, also on top of the HUD's
-- **Weapon Icon** - the weapon icon keeps its proportions; optionally it is as tall as in the original game at the default maximum health, and shorter with its ammo moving up when the maximum health is raised, so the money and wanted stars stay in place instead of being pushed down
+- **HUD Scaling** - configurable width and height scale for the HUD, radar and subtitles, and one more for the top-right block (clock, weapon, bars, money, wanted stars) on top of the HUD's; 1.0 keeps the HUD's size; the zone and vehicle name texts have a width and a height setting each, also on top of the HUD's
+- **Weapon Icon** - the weapon icon keeps its proportions; optionally it is as tall as in the original game at the default maximum health, and shorter with its ammo moving up when the maximum health is raised, so the money, wanted stars and timers stay in place instead of being pushed down (`KeepMoneyAndWantedInPlace`)
+- **Compact Health Bar** - optionally the health bar sits in the breath bar's row and the money, wanted stars and timers move up after it; under water the breath bar takes the row over and the health bar returns on top of it, then fades out, when taking damage; with a raised maximum health the bar keeps its default width if `KeepMoneyAndWantedInPlace` is on, otherwise it goes back to its own row and pushes the rows below down like the original game (`CompactHealthBar`, single player only)
 
 </td>
 <td width="42%" valign="middle" align="center">

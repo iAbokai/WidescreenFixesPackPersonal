@@ -392,18 +392,13 @@ public:
 };
 
 std::array<SafetyHookInline, 7> HudDrawHooks;
-template<size_t Index, bool Left>
-void __cdecl DrawHudElement()
-{
-    HudDrawScope scope(Left ? -fWidescreenHudOffset : fWidescreenHudOffset);
-    HudDrawHooks[Index].unsafe_ccall();
-}
 
 // With a maximum health above 100 the game widens the health bar into a row of its own below the weapon icon, and pushes
-// the money, the wanted stars and the timers down by 12 units to make room for it. MAIN.WeaponIconFollowsHealth lets the
-// icon make the room instead: at the default health it is as tall as in the original game, above it the icon has the
-// fixed height (the ammo moves up with it) and nothing is pushed down. The game decides by a byte of the player's data,
-// compared with 101 in three places; these are pointed at a value that is never reached to keep every row in place.
+// the money, the wanted stars and the timers down by 12 units to make room for it. MAIN.KeepMoneyAndWantedInPlace keeps
+// them where they are: the weapon icon makes the room instead. At the default health it is as tall as in the original
+// game, above it the icon has the fixed height (the ammo moves up with it) and nothing is pushed down. The game decides
+// by a byte of the player's data, compared with 101 in three places; these are pointed at a value that is never reached
+// to keep every row in place.
 namespace WeaponIconLayout
 {
     constexpr float OriginalIconHeight = 58.0f; // HUD units
@@ -414,20 +409,19 @@ namespace WeaponIconLayout
 
     bool Available = false; // every place it needs was found
     bool Enabled = false;
+    bool Compact = false; // MAIN.CompactHealthBar has moved the health bar up for this frame (see below)
     float HealthLimit = OriginalHealthLimit;
     float AmmoOffset[2] = { OriginalAmmoOffset, OriginalAmmoOffset }; // the player's and the second player's
 
     void Apply()
     {
-        Enabled = Available && FixSettings().Bool("MAIN.WeaponIconFollowsHealth");
+        Enabled = Available && FixSettings().Bool("MAIN.KeepMoneyAndWantedInPlace");
         HealthLimit = Enabled ? NeverPushedDown : OriginalHealthLimit;
-        if (!Enabled)
-        {
-            fWeaponIconHeight = FixedIconHeight;
-            AmmoOffset[0] = AmmoOffset[1] = OriginalAmmoOffset;
-        }
+        fWeaponIconHeight = FixedIconHeight;
+        AmmoOffset[0] = AmmoOffset[1] = OriginalAmmoOffset;
     }
 
+    // The icon's height and the ammo's place for the player whose icon is drawn next.
     // CWorld::Players: the ped at +0 and the maximum health (in percent) at +0x14F, 0x190 bytes apart
     void Update(void* ped)
     {
@@ -440,19 +434,271 @@ namespace WeaponIconLayout
                 break;
             }
         }
-        const bool raised = *reinterpret_cast<uint8_t*>(0xB7CD98 + player * 0x190 + 0x14F) >= static_cast<uint8_t>(OriginalHealthLimit);
-        fWeaponIconHeight = raised ? FixedIconHeight : OriginalIconHeight;
-        AmmoOffset[player] = OriginalAmmoOffset - (OriginalIconHeight - fWeaponIconHeight);
+        float height = FixedIconHeight;
+        float ammo = OriginalAmmoOffset;
+        if (Compact)
+        {
+            // the health bar is up in the breath bar's row: the icon has the fixed height and the ammo goes up with it
+            ammo = OriginalAmmoOffset - (OriginalIconHeight - FixedIconHeight);
+        }
+        else if (Enabled)
+        {
+            const bool raised = *reinterpret_cast<uint8_t*>(0xB7CD98 + player * 0x190 + 0x14F) >= static_cast<uint8_t>(OriginalHealthLimit);
+            height = raised ? FixedIconHeight : OriginalIconHeight;
+            ammo = OriginalAmmoOffset - (OriginalIconHeight - height);
+        }
+        fWeaponIconHeight = height;
+        AmmoOffset[player] = ammo;
     }
 
-    // Points the operand of an x87 instruction (opcode and the original address checked first) at our own value
+    // Whether an x87 instruction is the one expected: its opcode and the address of its operand
+    bool Matches(uintptr_t instruction, uint16_t opcode, uint32_t original)
+    {
+        return injector::ReadMemory<uint16_t>(instruction, true) == opcode && injector::ReadMemory<uint32_t>(instruction + 2, true) == original;
+    }
+
+    // Points the operand of such an instruction at our own value
     bool Redirect(uintptr_t instruction, uint16_t opcode, uint32_t original, const void* value)
     {
-        if (injector::ReadMemory<uint16_t>(instruction, true) != opcode || injector::ReadMemory<uint32_t>(instruction + 2, true) != original)
+        if (!Matches(instruction, opcode, original))
             return false;
         injector::WriteMemory<const void*>(instruction + 2, value, true);
         return true;
     }
+}
+
+// MAIN.CompactHealthBar: the health bar moves up into the row of the breath bar, and the money, the wanted stars and the
+// timers move up after it (by the height the two rows were apart). Under water the breath bar takes the row over; when
+// the player takes damage the health bar comes back on top of it for a moment and fades out, uncovering the breath bar.
+// With MAIN.KeepMoneyAndWantedInPlace the bar keeps the width of the default maximum health when the maximum is raised
+// (and gets shorter when it is lowered, at its right end). Without it, a raised maximum health works as in the original
+// game: the bar goes back to its own row below the breath bar and pushes the rows below it down.
+// Only for a single player: the second player's rows stay as they are.
+namespace CompactHealth
+{
+    // (the health bar's row, 77 - 10) - (the breath bar's row, 62 - 6), in HUD units
+    constexpr float Rise = 11.0f;
+    constexpr float OriginalHealthPos = 77.0f;
+    constexpr float OriginalMoneyPos = 89.0f;
+    constexpr float OriginalStarsPos = 114.0f;
+    constexpr float OriginalTimersPos = 148.0f;
+    constexpr float OriginalHealthWidth = 109.0f; // the width the bar has at the highest possible maximum health
+    constexpr float DefaultMaxHealth = 100.0f; // percent
+    constexpr float HoldTime = 500.0f; // milliseconds the health bar stays fully visible after damage
+    constexpr float FadeTime = 400.0f;
+
+    bool Available = false;
+    bool Enabled = false;
+    bool Active = false; // this frame the health bar is in the breath bar's row
+
+    // The operands the game's code reads (pointed here by Install)
+    float HealthPos = OriginalHealthPos;
+    float HealthWidth = OriginalHealthWidth;
+    float MoneyPos = OriginalMoneyPos;
+    float StarsPos = OriginalStarsPos;
+    float TimersPos = OriginalTimersPos;
+    float Fade = 1.0f; // the share of the health bar's opacity, applied to its colours
+
+    bool Pending = false; // the health bar waits to be drawn after the breath bar
+    bool BreathShown = false;
+    int PendingPlayer = 0, PendingX = 0, PendingY = 0;
+
+    bool Damaged = false;
+    uint32_t DamageTime = 0;
+    void* TrackedPed = nullptr;
+    float TrackedHealth = 0.0f, TrackedArmour = 0.0f;
+
+    uint32_t GetTime() { return *reinterpret_cast<uint32_t*>(0xB7CB84); } // CTimer::m_snTimeInMilliseconds
+
+    void Reset()
+    {
+        Active = false;
+        Pending = false;
+        BreathShown = false;
+        Fade = 1.0f;
+        WeaponIconLayout::Compact = false;
+        HealthPos = OriginalHealthPos;
+        HealthWidth = OriginalHealthWidth;
+        MoneyPos = OriginalMoneyPos;
+        StarsPos = OriginalStarsPos;
+        TimersPos = OriginalTimersPos;
+    }
+
+    void Apply()
+    {
+        Enabled = Available && FixSettings().Bool("MAIN.CompactHealthBar");
+        TrackedPed = nullptr;
+        Damaged = false;
+        if (!Enabled)
+            Reset();
+    }
+
+    // The start of CHud::DrawPlayerInfo: decides the layout of the frame. The money and the stars are drawn after it
+    // by the game's own code (the stars by CHud::DrawWanted, the timers by CHud::DrawOnscreenTimer), from these operands.
+    void Begin()
+    {
+        if (!Enabled)
+            return;
+        Reset();
+
+        const uint8_t focus = std::min<uint8_t>(*reinterpret_cast<uint8_t*>(0xB7CD74), 1);
+        const uintptr_t player = 0xB7CD98 + focus * 0x190;
+        auto ped = *reinterpret_cast<uint8_t**>(player);
+        const uint8_t maxHealth = *reinterpret_cast<uint8_t*>(player + 0x14F);
+        const bool singlePlayer = *reinterpret_cast<void**>(0xB7CF28) == nullptr; // no second player's ped
+
+        const uint32_t now = GetTime();
+        if (Damaged && now - DamageTime >= static_cast<uint32_t>(HoldTime + FadeTime))
+            Damaged = false;
+        if (ped)
+        {
+            // CPed: health at +0x540, armour at +0x548
+            const float health = *reinterpret_cast<float*>(ped + 0x540);
+            const float armour = *reinterpret_cast<float*>(ped + 0x548);
+            if (ped == TrackedPed && (health < TrackedHealth || armour < TrackedArmour))
+            {
+                Damaged = true;
+                DamageTime = now;
+            }
+            TrackedPed = ped;
+            TrackedHealth = health;
+            TrackedArmour = armour;
+        }
+
+        // The rows are drawn closer together exactly when the game would (below its limit; the limit is out of reach with
+        // MAIN.KeepMoneyAndWantedInPlace)
+        Active = ped && singlePlayer && static_cast<float>(maxHealth) < WeaponIconLayout::HealthLimit;
+        if (!Active)
+            return;
+        WeaponIconLayout::Compact = true;
+        HealthPos = OriginalHealthPos - Rise;
+        MoneyPos = OriginalMoneyPos - Rise;
+        StarsPos = OriginalStarsPos - Rise;
+        TimersPos = OriginalTimersPos - Rise;
+        // the width of the default maximum health at most (the game's formula is proportional to the byte)
+        HealthWidth = OriginalHealthWidth * std::min(1.0f, DefaultMaxHealth / std::max<float>(maxHealth, 1.0f));
+    }
+
+    // The end of CHud::DrawPlayerInfo: the health bar, now that it is known whether the breath bar is in its row
+    injector::hook_back<void(__cdecl*)(int, int, int)> hbDrawHealth;
+    void End()
+    {
+        if (!Pending)
+            return;
+        Pending = false;
+        float opacity = 1.0f;
+        if (BreathShown)
+        {
+            // only for a moment after damage
+            if (!Damaged)
+                return;
+            const float age = static_cast<float>(GetTime() - DamageTime);
+            if (age >= HoldTime + FadeTime)
+                return;
+            if (age > HoldTime)
+                opacity = 1.0f - (age - HoldTime) / FadeTime;
+        }
+        Fade = opacity;
+        hbDrawHealth.fun(PendingPlayer, PendingX, PendingY);
+        Fade = 1.0f;
+    }
+
+    // CHud::DrawHealth(player, x, y) for the player in focus
+    void __cdecl DrawHealth(int player, int x, int y)
+    {
+        if (Active)
+        {
+            Pending = true;
+            PendingPlayer = player;
+            PendingX = x;
+            PendingY = y;
+            return;
+        }
+        hbDrawHealth.fun(player, x, y);
+    }
+
+    // CHud::DrawBreath(player, x, y) for the player in focus
+    injector::hook_back<void(__cdecl*)(int, int, int)> hbDrawBreath;
+    void __cdecl DrawBreath(int player, int x, int y)
+    {
+        BreathShown = true;
+        hbDrawBreath.fun(player, x, y);
+    }
+
+    // CSprite2d::DrawBarChart as the health bar calls it: the colours (R, G, B, A in a byte each) fade with the bar
+    injector::hook_back<void(__cdecl*)(float, float, uint16_t, uint8_t, float, int8_t, bool, bool, uint32_t, uint32_t)> hbDrawBarChart;
+    static uint32_t Faded(uint32_t colour)
+    {
+        const uint32_t alpha = static_cast<uint32_t>(std::lround(static_cast<float>(colour >> 24) * std::clamp(Fade, 0.0f, 1.0f)));
+        return (colour & 0x00FFFFFF) | (alpha << 24);
+    }
+    void __cdecl DrawBarChart(float x, float y, uint16_t width, uint8_t height, float progress, int8_t added, bool percentage, bool border, uint32_t colour, uint32_t addedColour)
+    {
+        if (Fade < 1.0f)
+        {
+            colour = Faded(colour);
+            addedColour = Faded(addedColour);
+        }
+        hbDrawBarChart.fun(x, y, width, height, progress, added, percentage, border, colour, addedColour);
+    }
+
+    bool CallsFunction(uintptr_t call, uintptr_t function)
+    {
+        return injector::ReadMemory<uint8_t>(call, true) == 0xE8 && static_cast<uintptr_t>(injector::GetBranchDestination(call).as_int()) == function;
+    }
+
+    // Everything is checked before anything is changed
+    void Install()
+    {
+        struct Operand
+        {
+            uintptr_t instruction;
+            uint16_t opcode; // fmul dword ptr [address] (D8 0D) or fld dword ptr [address] (D9 05)
+            uint32_t original;
+            const void* value;
+        };
+        const Operand operands[] = {
+            { 0x58EE66, 0x0DD8, 0x866CA8, &HealthPos },   // the health bar's row (77)
+            { 0x5892D6, 0x0DD8, 0x866BB8, &HealthWidth }, // its width (109 at the highest possible maximum health)
+            { 0x58F5DA, 0x0DD8, 0x866C88, &MoneyPos },    // the money's row (89)
+            { 0x58DDFA, 0x05D9, 0x866C5C, &StarsPos },    // the wanted stars' row (114), in its three places
+            { 0x58DEF3, 0x0DD8, 0x866C5C, &StarsPos },
+            { 0x58DFB1, 0x0DD8, 0x866C5C, &StarsPos },
+            { 0x58B1C8, 0x0DD8, 0x859518, &TimersPos },   // the timers' row (148), in its two places
+            { 0x58B449, 0x0DD8, 0x859518, &TimersPos },
+        };
+        bool ok = true;
+        for (const auto& operand : operands)
+            ok = WeaponIconLayout::Matches(operand.instruction, operand.opcode, operand.original) && ok;
+        ok = CallsFunction(0x58EE9A, 0x589270) && ok; // CHud::DrawHealth, for the player in focus
+        ok = CallsFunction(0x58F131, 0x589190) && ok; // CHud::DrawBreath, for the player in focus
+        ok = CallsFunction(0x589395, 0x728640) && ok; // CSprite2d::DrawBarChart, in CHud::DrawHealth
+        ok = WeaponIconLayout::Available && ok; // (the stars and the timers use the same limit as the rows above them)
+        if (!ok)
+        {
+            WFP::AppendLog("Hud.ixx: the compact health bar could not be set up\r\n");
+            return;
+        }
+        for (const auto& operand : operands)
+            WeaponIconLayout::Redirect(operand.instruction, operand.opcode, operand.original, operand.value);
+        hbDrawHealth.fun = injector::MakeCALL(0x58EE9A, DrawHealth, true).get();
+        hbDrawBreath.fun = injector::MakeCALL(0x58F131, DrawBreath, true).get();
+        hbDrawBarChart.fun = injector::MakeCALL(0x589395, DrawBarChart, true).get();
+        Available = true;
+        Apply();
+        OnSettingChange("MAIN.CompactHealthBar", []() { Apply(); });
+    }
+}
+
+template<size_t Index, bool Left>
+void __cdecl DrawHudElement()
+{
+    HudDrawScope scope(Left ? -fWidescreenHudOffset : fWidescreenHudOffset);
+    if constexpr (Index == 0)
+        CompactHealth::Begin();
+    HudDrawHooks[Index].unsafe_ccall();
+    if constexpr (Index == 0)
+        CompactHealth::End();
 }
 
 // CHud::DrawWeaponIcon draws the weapon's icon as a sprite at a pixel position, not through the HUD's offset: the
@@ -460,8 +706,7 @@ namespace WeaponIconLayout
 injector::hook_back<void(__cdecl*)(void*, int, int, float)> hbDrawWeaponIcon;
 void __cdecl DrawWeaponIcon(void* ped, int x, int y, float alpha)
 {
-    if (WeaponIconLayout::Enabled)
-        WeaponIconLayout::Update(ped);
+    WeaponIconLayout::Update(ped);
     float offset = g_drawOffsetX;
     g_drawOffsetX = 0.0f;
     hbDrawWeaponIcon.fun(ped, x + int(std::lround(offset)), y, alpha);
@@ -724,10 +969,11 @@ public:
                 {
                     WeaponIconLayout::Available = true;
                     WeaponIconLayout::Apply();
-                    OnSettingChange("MAIN.WeaponIconFollowsHealth", []() { WeaponIconLayout::Apply(); });
+                    OnSettingChange("MAIN.KeepMoneyAndWantedInPlace", []() { WeaponIconLayout::Apply(); });
                 }
                 else
                     WFP::AppendLog("Hud.ixx: the weapon icon layout could not be set up\r\n");
+                CompactHealth::Install();
             }
             pattern = hook::pattern("A1 ? ? ? ? 83 EC 34 83 F8 01 0F 84 ? ? ? ? 83 F8 02");
             HudDrawHooks[1] = safetyhook::create_inline(pattern.get_first(), DrawHudElement<1, true>);

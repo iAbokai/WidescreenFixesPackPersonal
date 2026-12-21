@@ -159,11 +159,11 @@
       }
     },
     {
-      "id": "MAIN.WeaponIconFollowsHealth",
+      "id": "MAIN.KeepMoneyAndWantedInPlace",
       "type": "bool",
       "default": 1,
-      "label": "@weaponiconhealth",
-      "description": "@weaponiconhealth.description",
+      "label": "@keepmoneywanted",
+      "description": "@keepmoneywanted.description",
       "page": "display",
       "group": "@group.hud",
       "presets": {
@@ -173,15 +173,29 @@
       }
     },
     {
-      "id": "MAIN.ZoneNameScale",
+      "id": "MAIN.CompactHealthBar",
+      "type": "bool",
+      "default": 0,
+      "label": "@compacthealth",
+      "description": "@compacthealth.description",
+      "page": "display",
+      "group": "@group.hud",
+      "presets": {
+        "vanilla": 0,
+        "recommended": 0,
+        "enhanced": 0
+      }
+    },
+    {
+      "id": "MAIN.ZoneNameWidthScale",
       "type": "float",
       "default": 1.0,
       "min": 0.5,
       "max": 2.0,
       "step": 0.05,
       "decimals": 2,
-      "label": "@zonenamescale",
-      "description": "@zonenamescale.description",
+      "label": "@zonenamewidth",
+      "description": "@zonenamewidth.description",
       "page": "display",
       "group": "@group.hud",
       "control": [
@@ -194,15 +208,57 @@
       }
     },
     {
-      "id": "MAIN.VehicleNameScale",
+      "id": "MAIN.ZoneNameHeightScale",
       "type": "float",
       "default": 1.0,
       "min": 0.5,
       "max": 2.0,
       "step": 0.05,
       "decimals": 2,
-      "label": "@vehiclenamescale",
-      "description": "@vehiclenamescale.description",
+      "label": "@zonenameheight",
+      "description": "@zonenameheight.description",
+      "page": "display",
+      "group": "@group.hud",
+      "control": [
+        "slider"
+      ],
+      "presets": {
+        "vanilla": 1.0,
+        "recommended": 1.0,
+        "enhanced": 1.0
+      }
+    },
+    {
+      "id": "MAIN.VehicleNameWidthScale",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.5,
+      "max": 2.0,
+      "step": 0.05,
+      "decimals": 2,
+      "label": "@vehiclenamewidth",
+      "description": "@vehiclenamewidth.description",
+      "page": "display",
+      "group": "@group.hud",
+      "control": [
+        "slider"
+      ],
+      "presets": {
+        "vanilla": 1.0,
+        "recommended": 1.0,
+        "enhanced": 1.0
+      }
+    },
+    {
+      "id": "MAIN.VehicleNameHeightScale",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.5,
+      "max": 2.0,
+      "step": 0.05,
+      "decimals": 2,
+      "label": "@vehiclenameheight",
+      "description": "@vehiclenameheight.description",
       "page": "display",
       "group": "@group.hud",
       "control": [

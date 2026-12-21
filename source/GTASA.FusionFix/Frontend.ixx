@@ -154,8 +154,10 @@ public:
             static auto& fHudTopRightWidthScale = settings.Float("MAIN.HudTopRightWidthScale");
             static auto& fHudTopRightHeightScale = settings.Float("MAIN.HudTopRightHeightScale");
             // The zone and vehicle names' text, on top of the HUD's scale like the subtitles'
-            static auto& fZoneNameScale = settings.Float("MAIN.ZoneNameScale");
-            static auto& fVehicleNameScale = settings.Float("MAIN.VehicleNameScale");
+            static auto& fZoneNameWidthScale = settings.Float("MAIN.ZoneNameWidthScale");
+            static auto& fZoneNameHeightScale = settings.Float("MAIN.ZoneNameHeightScale");
+            static auto& fVehicleNameWidthScale = settings.Float("MAIN.VehicleNameWidthScale");
+            static auto& fVehicleNameHeightScale = settings.Float("MAIN.VehicleNameHeightScale");
             static auto& fRadarWidth = settings.Float("MAIN.RadarWidth");
             static auto& fRadarHeight = settings.Float("MAIN.RadarHeight");
             static auto& fSubtitlesScale = settings.Float("MAIN.SubtitlesScale");
@@ -408,8 +410,10 @@ public:
                 OnSettingChange("MAIN.HudHeightScale", []() { CDraw::Refresh(); });
                 OnSettingChange("MAIN.HudTopRightWidthScale", []() { CDraw::Refresh(); });
                 OnSettingChange("MAIN.HudTopRightHeightScale", []() { CDraw::Refresh(); });
-                OnSettingChange("MAIN.ZoneNameScale", []() { CDraw::Refresh(); });
-                OnSettingChange("MAIN.VehicleNameScale", []() { CDraw::Refresh(); });
+                OnSettingChange("MAIN.ZoneNameWidthScale", []() { CDraw::Refresh(); });
+                OnSettingChange("MAIN.ZoneNameHeightScale", []() { CDraw::Refresh(); });
+                OnSettingChange("MAIN.VehicleNameWidthScale", []() { CDraw::Refresh(); });
+                OnSettingChange("MAIN.VehicleNameHeightScale", []() { CDraw::Refresh(); });
 
                 uintptr_t m_dwHUDWidth[] =
                 {
@@ -731,12 +735,10 @@ public:
                     fHUDWidthTR = fHUDWidth * fTopRightWidth;
                     fHUDHeightTR = fHUDHeight * std::clamp(fHudTopRightHeightScale, 0.25f, 4.0f);
 
-                    const float fZone = std::clamp(fZoneNameScale, 0.25f, 4.0f);
-                    const float fVehicle = std::clamp(fVehicleNameScale, 0.25f, 4.0f);
-                    fZoneTextWidth = fHUDWidth * fZone;
-                    fZoneTextHeight = fHUDHeight * fZone;
-                    fVehicleTextWidth = fHUDWidth * fVehicle;
-                    fVehicleTextHeight = fHUDHeight * fVehicle;
+                    fZoneTextWidth = fHUDWidth * std::clamp(fZoneNameWidthScale, 0.25f, 4.0f);
+                    fZoneTextHeight = fHUDHeight * std::clamp(fZoneNameHeightScale, 0.25f, 4.0f);
+                    fVehicleTextWidth = fHUDWidth * std::clamp(fVehicleNameWidthScale, 0.25f, 4.0f);
+                    fVehicleTextHeight = fHUDHeight * std::clamp(fVehicleNameHeightScale, 0.25f, 4.0f);
 
                     fWeaponIconScaleX = 0.17343046f / (HUD_ASPECT_RATIO(CDraw::GetAspectRatio()) / (4.0f / 3.0f));
                     fWeaponIconScaleX *= std::clamp(fHudWidthScale, 0.25f, 4.0f) * fTopRightWidth;

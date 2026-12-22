@@ -23,6 +23,9 @@ static GameRef<uint32_t> indexCount;
 static SkyVertex* vertices = nullptr;
 static uint16_t* indices = nullptr;
 
+// RwD3D9GetTransform: the transform the game has set. The device itself does not tell it, as it is a pure one
+static void(__cdecl* GetGameTransform)(D3DTRANSFORMSTATETYPE state, D3DMATRIX* matrix) = nullptr;
+
 // GRAPHICS.SmoothSky: off draws the sky the game's way
 static bool smoothSky = true;
 
@@ -52,10 +55,9 @@ static void __cdecl RenderSkyBuffer()
     }
 
     D3DMATRIX view{}, projection{};
-    auto device = *pD3D9Device;
-    device->GetTransform(D3DTS_VIEW, &view);
-    device->GetTransform(D3DTS_PROJECTION, &projection);
-    if (!RWGTA::SkyDither::Draw(device, triangles, Multiply(view, projection)))
+    GetGameTransform(D3DTS_VIEW, &view);
+    GetGameTransform(D3DTS_PROJECTION, &projection);
+    if (!RWGTA::SkyDither::Draw(*pD3D9Device, triangles, Multiply(view, projection)))
         return hbRenderSkyBuffer.fun();
 
     vertexCount = 0;
@@ -80,6 +82,14 @@ public:
                 WFP::AppendLog("Sky.ixx: the sky's geometry buffer was not found\r\n");
                 return;
             }
+
+            auto transformPattern = hook::pattern("55 8B EC 56 57 8B 7D 0C 85 FF 74 1A 8B 45 08 B9 10 00 00 00 8B 34 85");
+            if (transformPattern.size() != 1)
+            {
+                WFP::AppendLog("Sky.ixx: the game's transform function was not found\r\n");
+                return;
+            }
+            GetGameTransform = reinterpret_cast<decltype(GetGameTransform)>(transformPattern.get_first());
 
             hbRenderSkyBuffer.fun = injector::MakeJMP(pattern.get_first(10), RenderSkyBuffer, true).get();
 

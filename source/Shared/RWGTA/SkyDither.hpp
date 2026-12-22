@@ -2,9 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <span>
-#include <utility>
 #include <d3d9.h>
 
 // The sky's gradient spans few 8-bit steps over half the screen, which shows as wide bands. This draws the same
@@ -68,42 +66,12 @@ namespace RWGTA::SkyDither
     }
 
     // Opaque triangles behind everything else, without depth. The transform goes from the vertices to clip space.
+    // What the drawing changes is put back by a state block, not read with Get calls: San Andreas has a pure device,
+    // which does not tell its render states or constants, so those would come back as zeros.
     inline bool Draw(IDirect3DDevice9* device, std::span<const Vertex> triangles, const D3DMATRIX& transform)
     {
         if (!Prepare(device))
             return false;
-
-        static constexpr std::pair<D3DRENDERSTATETYPE, DWORD> states[] =
-        {
-            { D3DRS_ZENABLE, D3DZB_FALSE },
-            { D3DRS_ZWRITEENABLE, FALSE },
-            { D3DRS_ALPHABLENDENABLE, FALSE },
-            { D3DRS_ALPHATESTENABLE, FALSE },
-            { D3DRS_FOGENABLE, FALSE },
-            { D3DRS_STENCILENABLE, FALSE },
-            { D3DRS_CULLMODE, D3DCULL_NONE },
-            { D3DRS_SHADEMODE, D3DSHADE_GOURAUD },
-        };
-        std::array<DWORD, std::size(states)> oldStates{};
-        for (size_t i = 0; i < std::size(states); ++i)
-        {
-            device->GetRenderState(states[i].first, &oldStates[i]);
-            device->SetRenderState(states[i].first, states[i].second);
-        }
-
-        IDirect3DVertexShader9* oldVertexShader = nullptr;
-        IDirect3DPixelShader9* oldPixelShader = nullptr;
-        IDirect3DVertexDeclaration9* oldDeclaration = nullptr;
-        IDirect3DVertexBuffer9* oldStream = nullptr;
-        UINT oldOffset = 0, oldStride = 0;
-        DWORD oldFVF = 0;
-        std::array<float, 16> oldConstants{};
-        device->GetVertexShader(&oldVertexShader);
-        device->GetPixelShader(&oldPixelShader);
-        device->GetVertexDeclaration(&oldDeclaration);
-        device->GetFVF(&oldFVF);
-        device->GetStreamSource(0, &oldStream, &oldOffset, &oldStride);
-        device->GetVertexShaderConstantF(0, oldConstants.data(), 4);
 
         // The shader's matrix registers hold columns
         std::array<float, 16> constants{};
@@ -111,29 +79,56 @@ namespace RWGTA::SkyDither
             for (int column = 0; column < 4; ++column)
                 constants[column * 4 + row] = transform.m[row][column];
 
-        device->SetFVF(D3DFVF_XYZ | D3DFVF_DIFFUSE);
-        device->SetVertexShader(Get().vertexShader);
-        device->SetPixelShader(Get().pixelShader);
-        device->SetVertexShaderConstantF(0, constants.data(), 4);
+        const auto setStates = [&]()
+        {
+            device->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+            device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+            device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+            device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+            device->SetRenderState(D3DRS_FOGENABLE, FALSE);
+            device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+            device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+            device->SetRenderState(D3DRS_SHADEMODE, D3DSHADE_GOURAUD);
+            device->SetFVF(D3DFVF_XYZ | D3DFVF_DIFFUSE);
+            device->SetStreamSource(0, nullptr, 0, 0);
+            device->SetVertexShader(Get().vertexShader);
+            device->SetPixelShader(Get().pixelShader);
+            device->SetVertexShaderConstantF(0, constants.data(), 4);
+        };
+
+        // The block holds only what setStates changes. It is made for this draw alone: one that is kept would make
+        // a device reset fail for a mod that resets the device by itself
+        IDirect3DStateBlock9* block = nullptr;
+        if (FAILED(device->BeginStateBlock()))
+            return false;
+        setStates();
+        if (FAILED(device->EndStateBlock(&block)) || !block)
+            return false;
+        if (FAILED(block->Capture()))
+        {
+            block->Release();
+            return false;
+        }
+
+        // The game remembers these two objects as set; a pure device does tell them
+        IDirect3DVertexDeclaration9* oldDeclaration = nullptr;
+        IDirect3DVertexBuffer9* oldStream = nullptr;
+        UINT oldOffset = 0, oldStride = 0;
+        const bool knowStream = SUCCEEDED(device->GetStreamSource(0, &oldStream, &oldOffset, &oldStride));
+        device->GetVertexDeclaration(&oldDeclaration);
+
+        setStates();
         device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, static_cast<UINT>(triangles.size() / 3), triangles.data(), sizeof(Vertex));
 
-        device->SetVertexShaderConstantF(0, oldConstants.data(), 4);
-        device->SetStreamSource(0, oldStream, oldOffset, oldStride);
-        if (oldFVF)
-            device->SetFVF(oldFVF);
-        else
-            device->SetVertexDeclaration(oldDeclaration);
-        device->SetVertexShader(oldVertexShader);
-        device->SetPixelShader(oldPixelShader);
-        for (size_t i = 0; i < std::size(states); ++i)
-            device->SetRenderState(states[i].first, oldStates[i]);
-
-        if (oldVertexShader)
-            oldVertexShader->Release();
-        if (oldPixelShader)
-            oldPixelShader->Release();
+        block->Apply();
+        block->Release();
         if (oldDeclaration)
+        {
+            device->SetVertexDeclaration(oldDeclaration);
             oldDeclaration->Release();
+        }
+        if (knowStream)
+            device->SetStreamSource(0, oldStream, oldOffset, oldStride);
         if (oldStream)
             oldStream->Release();
         return true;

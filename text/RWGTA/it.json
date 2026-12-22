@@ -44,7 +44,7 @@
   "keepmoneywanted": "Mantieni denaro e livello di ricercato al loro posto",
   "keepmoneywanted.description": "Denaro, stelle di ricercato e timer restano al loro posto quando la salute massima aumenta: la barra della salute resta accanto all'icona dell'arma, che le fa spazio. Disattivato dà alla barra una riga propria sotto e li sposta in basso, come nel gioco originale. Non cambia nulla con la barra della salute compatta.",
   "compacthealth": "Barra della salute compatta",
-  "compacthealth.description": "La barra della salute non diventa mai più lunga che con la salute massima predefinita, quindi nulla si sposta in basso quando il massimo aumenta. Con «Icona dell'arma proporzionata» sale anche nella riga della barra del respiro, seguita da denaro, stelle e timer; sott'acqua la barra del respiro prende la riga, e la barra della salute torna per un attimo sopra quando vieni ferito o curato. Non usata con due giocatori.",
+  "compacthealth.description": "La barra della salute non diventa mai più lunga che con la salute massima predefinita, quindi nulla si sposta in basso quando il massimo aumenta. Con «Icona dell'arma proporzionata» sale anche nella riga della barra del respiro, seguita da denaro, stelle e timer; sott'acqua la barra del respiro prende la riga, e la barra della salute torna per un attimo sopra quando vieni ferito o curato.",
   "fov": "Campo visivo",
   "fov.description": "Moltiplica il campo visivo delle telecamere di gioco, oltre alla correzione widescreen. 1,0 è quello del gioco; i filmati mantengono il loro.",
   "fmvmode": "Video",

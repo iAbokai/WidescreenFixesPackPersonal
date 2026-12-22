@@ -44,7 +44,7 @@
   "keepmoneywanted": "Keep Money And Wanted Level In Place",
   "keepmoneywanted.description": "The money, the wanted stars and the timers stay where they are when the maximum health is raised: the health bar stays beside the weapon icon, which makes room for it. Off gives the bar its own row below and moves them down, as in the original game. Makes no difference with the Compact Health Bar.",
   "compacthealth": "Compact Health Bar",
-  "compacthealth.description": "The health bar never gets longer than at the default maximum health, so nothing moves down when the maximum is raised. With Proportional Weapon Icon it also moves up into the row of the breath bar, and the money, wanted stars and timers up after it; under water the breath bar takes the row over, and the health bar returns on top of it for a moment when you are hurt or healed. Not used with two players.",
+  "compacthealth.description": "The health bar never gets longer than at the default maximum health, so nothing moves down when the maximum is raised. With Proportional Weapon Icon it also moves up into the row of the breath bar, and the money, wanted stars and timers up after it; under water the breath bar takes the row over, and the health bar returns on top of it for a moment when you are hurt or healed.",
   "fov": "Field of View",
   "fov.description": "Multiplies the field of view of the gameplay cameras, on top of the widescreen correction. 1.0 is the game's own; cutscenes keep theirs.",
   "fmvmode": "Videos",

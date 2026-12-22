@@ -544,7 +544,7 @@ public:
                     0x58D945, // 14 Weapon icons
                     0x58D882, // 15 Weapon icons
                     0x58F90B, // 16 Weapon icons
-                    NULL,     // 17
+                    0x58F972, // 17 Weapon icons (the second player's)
                     0x5894AF, // 18 Ammo
                     NULL,     // 19
                     0x58F9C0, // 20 Ammo

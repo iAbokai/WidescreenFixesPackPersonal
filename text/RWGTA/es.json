@@ -44,7 +44,7 @@
   "keepmoneywanted": "Mantener dinero y nivel de búsqueda en su sitio",
   "keepmoneywanted.description": "El dinero, las estrellas de búsqueda y los temporizadores se quedan en su sitio cuando aumenta la salud máxima: la barra de salud sigue junto al icono del arma, que le hace sitio. Desactivado, la barra pasa a su propia fila debajo y los baja, como en el juego original. No cambia nada con la barra de salud compacta.",
   "compacthealth": "Barra de salud compacta",
-  "compacthealth.description": "La barra de salud nunca es más larga que con la salud máxima por defecto, así que nada baja cuando el máximo aumenta. Con «Icono de arma proporcional», además sube a la fila de la barra de aire y tras ella el dinero, las estrellas y los temporizadores; bajo el agua la barra de aire ocupa la fila, y la barra de salud vuelve un momento por encima al recibir daño o curarte. No se usa con dos jugadores.",
+  "compacthealth.description": "La barra de salud nunca es más larga que con la salud máxima por defecto, así que nada baja cuando el máximo aumenta. Con «Icono de arma proporcional», además sube a la fila de la barra de aire y tras ella el dinero, las estrellas y los temporizadores; bajo el agua la barra de aire ocupa la fila, y la barra de salud vuelve un momento por encima al recibir daño o curarte.",
   "fov": "Campo de visión",
   "fov.description": "Multiplica el campo de visión de las cámaras de juego, además de la corrección panorámica. 1,0 es el del juego; las cinemáticas mantienen el suyo.",
   "fmvmode": "Vídeos",

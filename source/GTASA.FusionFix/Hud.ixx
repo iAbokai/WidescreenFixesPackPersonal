@@ -474,7 +474,8 @@ namespace WeaponIconLayout
 // the timers move up after it (by the height the two rows were apart). Under water the breath bar takes the row over; when
 // the player takes damage or is healed the health bar comes back on top of it for a moment and fades out, uncovering the
 // breath bar. Without that setting the health bar stays in its own row.
-// Only for a single player: with two, the rows are as without this setting.
+// With two players each has a bar of his own that does all of this, and the second player's block moves up as far as the
+// money above it did.
 namespace CompactHealth
 {
     // (the health bar's row, 77 - 10) - (the breath bar's row, 62 - 6), in HUD units
@@ -483,6 +484,11 @@ namespace CompactHealth
     constexpr float OriginalMoneyPos = 89.0f;
     constexpr float OriginalStarsPos = 114.0f;
     constexpr float OriginalTimersPos = 148.0f;
+    // The second player's rows; the weapon icon's is also the ammo's
+    constexpr float OriginalSecondHealthPos = 194.0f;
+    constexpr float OriginalSecondArmourPos = 164.0f;
+    constexpr float OriginalSecondBreathPos = 179.0f;
+    constexpr float OriginalSecondIconPos = 138.0f;
     constexpr float OriginalHealthWidth = 109.0f; // the width the bar has at the highest possible maximum health
     constexpr float DefaultMaxHealth = 100.0f; // percent
     constexpr float HoldTime = 500.0f; // milliseconds the health bar stays fully visible after it shows up
@@ -491,8 +497,9 @@ namespace CompactHealth
     constexpr uint32_t HealInterval = 3000; // healing shows the bar this often at most (mods that regenerate health)
 
     bool Available = false;
+    bool SecondAvailable = false; // every place the second player's rows need was found too
     bool Enabled = false;
-    bool Active = false; // this frame the health bar is in the breath bar's row
+    bool Active = false; // this frame the health bars are in the breath bars' rows
 
     // The operands the game's code reads (pointed here by Install)
     float HealthPos = OriginalHealthPos;
@@ -500,26 +507,38 @@ namespace CompactHealth
     float MoneyPos = OriginalMoneyPos;
     float StarsPos = OriginalStarsPos;
     float TimersPos = OriginalTimersPos;
+    float SecondHealthPos = OriginalSecondHealthPos;
+    float SecondArmourPos = OriginalSecondArmourPos;
+    float SecondBreathPos = OriginalSecondBreathPos;
+    float SecondIconPos = OriginalSecondIconPos;
     float Fade = 1.0f; // the share of the health bar's opacity, applied to its colours
 
-    bool Pending = false; // the health bar waits to be drawn after the breath bar
-    bool BreathShown = false;
-    int PendingPlayer = 0, PendingX = 0, PendingY = 0;
+    // One player's health bar
+    struct Bar
+    {
+        bool Pending = false; // it waits to be drawn after the breath bar
+        bool BreathShown = false;
+        int X = 0, Y = 0;
 
-    bool Showing = false; // over the breath bar
-    uint32_t ShowTime = 0;
-    uint32_t HealTime = 0; // when healing last showed it
-    float HealedFrom = 0.0f; // the health that healing counts from
-    void* TrackedPed = nullptr;
-    float TrackedHealth = 0.0f, TrackedArmour = 0.0f;
+        bool Showing = false; // over the breath bar
+        uint32_t ShowTime = 0;
+        uint32_t HealTime = 0; // when healing last showed it
+        float HealedFrom = 0.0f; // the health that healing counts from
+        const void* TrackedPed = nullptr;
+        float TrackedHealth = 0.0f, TrackedArmour = 0.0f;
+    };
+    Bar Bars[2];
 
     uint32_t GetTime() { return *reinterpret_cast<uint32_t*>(0xB7CB84); } // CTimer::m_snTimeInMilliseconds
 
     void Reset()
     {
         Active = false;
-        Pending = false;
-        BreathShown = false;
+        for (auto& bar : Bars)
+        {
+            bar.Pending = false;
+            bar.BreathShown = false;
+        }
         Fade = 1.0f;
         WeaponIconLayout::SetCompact(false);
         HealthPos = OriginalHealthPos;
@@ -527,47 +546,54 @@ namespace CompactHealth
         MoneyPos = OriginalMoneyPos;
         StarsPos = OriginalStarsPos;
         TimersPos = OriginalTimersPos;
+        SecondHealthPos = OriginalSecondHealthPos;
+        SecondArmourPos = OriginalSecondArmourPos;
+        SecondBreathPos = OriginalSecondBreathPos;
+        SecondIconPos = OriginalSecondIconPos;
     }
 
     void Apply()
     {
         Enabled = Available && FixSettings().Bool("MAIN.CompactHealthBar");
-        TrackedPed = nullptr;
-        Showing = false;
+        Bars[0] = {};
+        Bars[1] = {};
         if (!Enabled)
             Reset();
     }
 
     // Damage and healing bring the health bar up over the breath bar. CPed: health at +0x540, armour at +0x548
-    void Watch(const uint8_t* ped)
+    void Watch(Bar& bar, const uint8_t* ped)
     {
         const uint32_t now = GetTime();
-        if (Showing && now - ShowTime >= static_cast<uint32_t>(HoldTime + FadeTime))
-            Showing = false;
+        if (bar.Showing && now - bar.ShowTime >= static_cast<uint32_t>(HoldTime + FadeTime))
+            bar.Showing = false;
 
         const float health = *reinterpret_cast<const float*>(ped + 0x540);
         const float armour = *reinterpret_cast<const float*>(ped + 0x548);
-        if (ped != TrackedPed || health < TrackedHealth)
-            HealedFrom = health;
-        if (ped == TrackedPed)
+        if (ped != bar.TrackedPed || health < bar.TrackedHealth)
+            bar.HealedFrom = health;
+        if (ped == bar.TrackedPed)
         {
-            const bool damaged = health < TrackedHealth || armour < TrackedArmour;
-            const bool healed = health >= HealedFrom + HealStep && now - HealTime >= HealInterval;
+            const bool damaged = health < bar.TrackedHealth || armour < bar.TrackedArmour;
+            const bool healed = health >= bar.HealedFrom + HealStep && now - bar.HealTime >= HealInterval;
             if (healed)
             {
-                HealTime = now;
-                HealedFrom = health;
+                bar.HealTime = now;
+                bar.HealedFrom = health;
             }
             if (damaged || healed)
             {
-                Showing = true;
-                ShowTime = now;
+                bar.Showing = true;
+                bar.ShowTime = now;
             }
         }
-        TrackedPed = const_cast<uint8_t*>(ped);
-        TrackedHealth = health;
-        TrackedArmour = armour;
+        bar.TrackedPed = ped;
+        bar.TrackedHealth = health;
+        bar.TrackedArmour = armour;
     }
+
+    // CWorld::Players: the ped at +0 and the maximum health (in percent) at +0x14F, 0x190 bytes apart
+    uintptr_t PlayerInfo(int player) { return 0xB7CD98u + static_cast<uint32_t>(player) * 0x190u; }
 
     // The start of CHud::DrawPlayerInfo: decides the layout of the frame. The money and the stars are drawn after it
     // by the game's own code (the stars by CHud::DrawWanted, the timers by CHud::DrawOnscreenTimer), from these operands.
@@ -577,71 +603,92 @@ namespace CompactHealth
             return;
         Reset();
 
-        const uint8_t focus = std::min<uint8_t>(*reinterpret_cast<uint8_t*>(0xB7CD74), 1);
-        const uintptr_t player = 0xB7CD98u + focus * 0x190u;
-        const auto ped = *reinterpret_cast<uint8_t**>(player);
-        const bool singlePlayer = *reinterpret_cast<void**>(0xB7CF28) == nullptr; // no second player's ped
-        if (!ped || !singlePlayer)
+        const int focus = std::min<int>(*reinterpret_cast<uint8_t*>(0xB7CD74), 1);
+        const bool twoPlayers = *reinterpret_cast<void**>(PlayerInfo(1)) != nullptr;
+        if (!*reinterpret_cast<void**>(PlayerInfo(focus)) || (twoPlayers && !SecondAvailable))
             return;
 
         WeaponIconLayout::SetCompact(true);
-        // the width of the default maximum health at most (the game's formula is proportional to the byte)
-        const uint8_t maxHealth = *reinterpret_cast<uint8_t*>(player + 0x14F);
-        HealthWidth = OriginalHealthWidth * std::min(1.0f, DefaultMaxHealth / std::max<float>(maxHealth, 1.0f));
         if (!WeaponIconLayout::Proportional)
             return;
 
         Active = true;
-        Watch(ped);
+        for (int player = 0; player < 2; ++player)
+        {
+            if (const auto ped = *reinterpret_cast<const uint8_t**>(PlayerInfo(player)))
+                Watch(Bars[player], ped);
+        }
         HealthPos = OriginalHealthPos - Rise;
         MoneyPos = OriginalMoneyPos - Rise;
         StarsPos = OriginalStarsPos - Rise;
         TimersPos = OriginalTimersPos - Rise;
+        // The second player's health bar takes his breath bar's row (the game treats both rows alike)
+        SecondBreathPos = OriginalSecondBreathPos - Rise;
+        SecondHealthPos = SecondBreathPos;
+        SecondArmourPos = OriginalSecondArmourPos - Rise;
+        SecondIconPos = OriginalSecondIconPos - Rise;
     }
 
-    // The end of CHud::DrawPlayerInfo: the health bar, now that it is known whether the breath bar is in its row
+    // CHud::DrawHealth, no longer than at the default maximum health when the setting applies (the game's formula is
+    // proportional to the byte, and each player has his own)
     injector::hook_back<void(__cdecl*)(int, int, int)> hbDrawHealth;
+    void DrawHealthBar(int player, int x, int y)
+    {
+        if (WeaponIconLayout::Compact)
+        {
+            const uint8_t maxHealth = *reinterpret_cast<uint8_t*>(PlayerInfo(player & 1) + 0x14F);
+            HealthWidth = OriginalHealthWidth * std::min(1.0f, DefaultMaxHealth / std::max<float>(maxHealth, 1.0f));
+        }
+        hbDrawHealth.fun(player, x, y);
+        HealthWidth = OriginalHealthWidth;
+    }
+
+    // The end of CHud::DrawPlayerInfo: the health bars, now that it is known whether the breath bars are in their rows
     void End()
     {
-        if (!Pending)
-            return;
-        Pending = false;
-        float opacity = 1.0f;
-        if (BreathShown)
+        for (int player = 0; player < 2; ++player)
         {
-            // only for a moment after damage or healing
-            if (!Showing)
-                return;
-            const float age = static_cast<float>(GetTime() - ShowTime);
-            if (age >= HoldTime + FadeTime)
-                return;
-            if (age > HoldTime)
-                opacity = 1.0f - (age - HoldTime) / FadeTime;
+            Bar& bar = Bars[player];
+            if (!bar.Pending)
+                continue;
+            bar.Pending = false;
+            float opacity = 1.0f;
+            if (bar.BreathShown)
+            {
+                // only for a moment after damage or healing
+                if (!bar.Showing)
+                    continue;
+                const float age = static_cast<float>(GetTime() - bar.ShowTime);
+                if (age >= HoldTime + FadeTime)
+                    continue;
+                if (age > HoldTime)
+                    opacity = 1.0f - (age - HoldTime) / FadeTime;
+            }
+            Fade = opacity;
+            DrawHealthBar(player, bar.X, bar.Y);
+            Fade = 1.0f;
         }
-        Fade = opacity;
-        hbDrawHealth.fun(PendingPlayer, PendingX, PendingY);
-        Fade = 1.0f;
     }
 
-    // CHud::DrawHealth(player, x, y) for the player in focus
+    // CHud::DrawPlayerInfo's CHud::DrawHealth(player, x, y) calls
     void __cdecl DrawHealth(int player, int x, int y)
     {
         if (Active)
         {
-            Pending = true;
-            PendingPlayer = player;
-            PendingX = x;
-            PendingY = y;
+            Bar& bar = Bars[player & 1];
+            bar.Pending = true;
+            bar.X = x;
+            bar.Y = y;
             return;
         }
-        hbDrawHealth.fun(player, x, y);
+        DrawHealthBar(player, x, y);
     }
 
-    // CHud::DrawBreath(player, x, y) for the player in focus
+    // CHud::DrawPlayerInfo's CHud::DrawBreath(player, x, y) calls
     injector::hook_back<void(__cdecl*)(int, int, int)> hbDrawBreath;
     void __cdecl DrawBreath(int player, int x, int y)
     {
-        BreathShown = true;
+        Bars[player & 1].BreathShown = true;
         hbDrawBreath.fun(player, x, y);
     }
 
@@ -687,6 +734,13 @@ namespace CompactHealth
             { 0x58B1C8, 0x0DD8, 0x859518, &TimersPos },   // the timers' row (148), in its two places
             { 0x58B449, 0x0DD8, 0x859518, &TimersPos },
         };
+        const Operand secondOperands[] = {
+            { 0x58EECE, 0x0DD8, 0x866CA4, &SecondHealthPos }, // (194)
+            { 0x58EF9F, 0x0DD8, 0x866CA0, &SecondArmourPos }, // (164)
+            { 0x58F16E, 0x0DD8, 0x866C9C, &SecondBreathPos }, // (179)
+            { 0x58F978, 0x0DD8, 0x866C80, &SecondIconPos },   // the weapon icon's (138) and the ammo's below it
+            { 0x58FA67, 0x05D9, 0x866C80, &SecondIconPos },
+        };
         bool ok = true;
         for (const auto& operand : operands)
             ok = WeaponIconLayout::Matches(operand.instruction, operand.opcode, operand.original) && ok;
@@ -704,6 +758,23 @@ namespace CompactHealth
         hbDrawHealth.fun = injector::MakeCALL(0x58EE9A, DrawHealth, true).get();
         hbDrawBreath.fun = injector::MakeCALL(0x58F131, DrawBreath, true).get();
         hbDrawBarChart.fun = injector::MakeCALL(0x589395, DrawBarChart, true).get();
+
+        // Without all of the second player's places the setting stands aside while there are two
+        bool second = true;
+        for (const auto& operand : secondOperands)
+            second = WeaponIconLayout::Matches(operand.instruction, operand.opcode, operand.original) && second;
+        second = CallsFunction(0x58EF0D, 0x589270) && second; // CHud::DrawHealth, for the second player
+        second = CallsFunction(0x58F1AD, 0x589190) && second; // CHud::DrawBreath, for the second player
+        if (second)
+        {
+            for (const auto& operand : secondOperands)
+                WeaponIconLayout::Redirect(operand.instruction, operand.opcode, operand.original, operand.value);
+            injector::MakeCALL(0x58EF0D, DrawHealth, true);
+            injector::MakeCALL(0x58F1AD, DrawBreath, true);
+            SecondAvailable = true;
+        }
+        else
+            WFP::AppendLog("Hud.ixx: the compact health bar is for a single player only here\r\n");
         Available = true;
         Apply();
         OnSettingChange("MAIN.CompactHealthBar", []() { Apply(); });
@@ -724,13 +795,21 @@ void __cdecl DrawHudElement()
 // CHud::DrawWeaponIcon draws the weapon's icon as a sprite at a pixel position, not through the HUD's offset: the
 // offset moves the position instead (the fist's picture too, so it isn't moved twice)
 injector::hook_back<void(__cdecl*)(void*, int, int, float)> hbDrawWeaponIcon;
+int g_weaponIconX = 0; // where the game put the player's icon
 void __cdecl DrawWeaponIcon(void* ped, int x, int y, float alpha)
 {
+    g_weaponIconX = x;
     WeaponIconLayout::Update(ped);
     float offset = g_drawOffsetX;
     g_drawOffsetX = 0.0f;
     hbDrawWeaponIcon.fun(ped, x + int(std::lround(offset)), y, alpha);
     g_drawOffsetX = offset;
+}
+
+// The game places the second player's icon without the screen's scale, so that it is under the player's only at 640x448
+void __cdecl DrawSecondWeaponIcon(void* ped, int, int y, float alpha)
+{
+    DrawWeaponIcon(ped, g_weaponIconX, y, alpha);
 }
 
 injector::hook_back<void(__cdecl*)()> hbDrawTripSkip;
@@ -975,7 +1054,7 @@ public:
             auto icon2 = hook::pattern("E8 ? ? ? ? 83 C4 10 DB");
             {
                 hbDrawWeaponIcon.fun = injector::MakeCALL(icon1.get_first(), DrawWeaponIcon, true).get();
-                injector::MakeCALL(icon2.get_first(), DrawWeaponIcon, true);
+                injector::MakeCALL(icon2.get_first(), DrawSecondWeaponIcon, true);
             }
             // The three maximum health comparisons (CHud::GetYPosBasedOnHealth, the timers, the wanted stars) and the
             // two places that put the ammo below the icon's top

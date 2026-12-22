@@ -394,11 +394,13 @@ public:
 std::array<SafetyHookInline, 7> HudDrawHooks;
 
 // With a maximum health above 100 the game widens the health bar into a row of its own below the weapon icon, and pushes
-// the money, the wanted stars and the timers down by 12 units to make room for it. MAIN.KeepMoneyAndWantedInPlace keeps
-// them where they are: the weapon icon makes the room instead. At the default health it is as tall as in the original
-// game, above it the icon has the fixed height (the ammo moves up with it) and nothing is pushed down. The game decides
-// by a byte of the player's data, compared with 101 in three places; these are pointed at a value that is never reached
-// to keep every row in place.
+// the money, the wanted stars and the timers down to make room for it (it decides by a byte of the player's data,
+// compared with 101 in three places; these are pointed at HealthLimit). Two settings shape that:
+// - MAIN.KeepMoneyAndWantedInPlace: the rows stay where they are, so the icon has to make the room.
+// - MAIN.ProportionalWeaponIcon: the icon always has the fixed height (as wide as it is tall). Without it the icon is as
+//   tall as in the original game, and gets the fixed height only while a raised bar has to stay beside it.
+// The ammo is inside the fixed icon when the rows stay up, and below it when the game pushes them down.
+// Both off is the original game's layout.
 namespace WeaponIconLayout
 {
     constexpr float OriginalIconHeight = 58.0f; // HUD units
@@ -408,15 +410,24 @@ namespace WeaponIconLayout
     constexpr float NeverPushedDown = 256.0f; // more than the byte can hold
 
     bool Available = false; // every place it needs was found
-    bool Enabled = false;
-    bool Compact = false; // MAIN.CompactHealthBar has moved the health bar up for this frame (see below)
+    bool KeepRows = false; // MAIN.KeepMoneyAndWantedInPlace
+    bool Proportional = true; // MAIN.ProportionalWeaponIcon (true also without the settings: the icon as this mod draws it)
+    bool Compact = false; // MAIN.CompactHealthBar applies to this frame (see below)
     float HealthLimit = OriginalHealthLimit;
     float AmmoOffset[2] = { OriginalAmmoOffset, OriginalAmmoOffset }; // the player's and the second player's
 
+    // The compact health bar never grows, so nothing has to be pushed down for it
+    void SetCompact(bool compact)
+    {
+        Compact = compact;
+        HealthLimit = KeepRows || compact ? NeverPushedDown : OriginalHealthLimit;
+    }
+
     void Apply()
     {
-        Enabled = Available && FixSettings().Bool("MAIN.KeepMoneyAndWantedInPlace");
-        HealthLimit = Enabled ? NeverPushedDown : OriginalHealthLimit;
+        KeepRows = Available && FixSettings().Bool("MAIN.KeepMoneyAndWantedInPlace");
+        Proportional = !Available || FixSettings().Bool("MAIN.ProportionalWeaponIcon");
+        SetCompact(false);
         fWeaponIconHeight = FixedIconHeight;
         AmmoOffset[0] = AmmoOffset[1] = OriginalAmmoOffset;
     }
@@ -434,21 +445,11 @@ namespace WeaponIconLayout
                 break;
             }
         }
-        float height = FixedIconHeight;
-        float ammo = OriginalAmmoOffset;
-        if (Compact)
-        {
-            // the health bar is up in the breath bar's row: the icon has the fixed height and the ammo goes up with it
-            ammo = OriginalAmmoOffset - (OriginalIconHeight - FixedIconHeight);
-        }
-        else if (Enabled)
-        {
-            const bool raised = *reinterpret_cast<uint8_t*>(0xB7CD98 + player * 0x190 + 0x14F) >= static_cast<uint8_t>(OriginalHealthLimit);
-            height = raised ? FixedIconHeight : OriginalIconHeight;
-            ammo = OriginalAmmoOffset - (OriginalIconHeight - height);
-        }
-        fWeaponIconHeight = height;
-        AmmoOffset[player] = ammo;
+        const bool raised = *reinterpret_cast<uint8_t*>(0xB7CD98 + player * 0x190 + 0x14F) >= static_cast<uint8_t>(OriginalHealthLimit);
+        const bool unstretched = Proportional || (KeepRows && !Compact && raised);
+        const bool ammoInside = unstretched && (KeepRows || Compact);
+        fWeaponIconHeight = unstretched ? FixedIconHeight : OriginalIconHeight;
+        AmmoOffset[player] = ammoInside ? OriginalAmmoOffset - (OriginalIconHeight - FixedIconHeight) : OriginalAmmoOffset;
     }
 
     // Whether an x87 instruction is the one expected: its opcode and the address of its operand
@@ -467,13 +468,13 @@ namespace WeaponIconLayout
     }
 }
 
-// MAIN.CompactHealthBar: the health bar moves up into the row of the breath bar, and the money, the wanted stars and the
-// timers move up after it (by the height the two rows were apart). Under water the breath bar takes the row over; when
-// the player takes damage the health bar comes back on top of it for a moment and fades out, uncovering the breath bar.
-// With MAIN.KeepMoneyAndWantedInPlace the bar keeps the width of the default maximum health when the maximum is raised
-// (and gets shorter when it is lowered, at its right end). Without it, a raised maximum health works as in the original
-// game: the bar goes back to its own row below the breath bar and pushes the rows below it down.
-// Only for a single player: the second player's rows stay as they are.
+// MAIN.CompactHealthBar: the health bar never gets longer than at the default maximum health (it still gets shorter when
+// the maximum is lowered), so the game has no reason to push anything down, whatever MAIN.KeepMoneyAndWantedInPlace says.
+// With MAIN.ProportionalWeaponIcon it also moves up into the row of the breath bar, and the money, the wanted stars and
+// the timers move up after it (by the height the two rows were apart). Under water the breath bar takes the row over; when
+// the player takes damage or is healed the health bar comes back on top of it for a moment and fades out, uncovering the
+// breath bar. Without that setting the health bar stays in its own row.
+// Only for a single player: with two, the rows are as without this setting.
 namespace CompactHealth
 {
     // (the health bar's row, 77 - 10) - (the breath bar's row, 62 - 6), in HUD units
@@ -484,8 +485,10 @@ namespace CompactHealth
     constexpr float OriginalTimersPos = 148.0f;
     constexpr float OriginalHealthWidth = 109.0f; // the width the bar has at the highest possible maximum health
     constexpr float DefaultMaxHealth = 100.0f; // percent
-    constexpr float HoldTime = 500.0f; // milliseconds the health bar stays fully visible after damage
+    constexpr float HoldTime = 500.0f; // milliseconds the health bar stays fully visible after it shows up
     constexpr float FadeTime = 400.0f;
+    constexpr float HealStep = 1.0f; // health gained that counts as healing
+    constexpr uint32_t HealInterval = 3000; // healing shows the bar this often at most (mods that regenerate health)
 
     bool Available = false;
     bool Enabled = false;
@@ -503,8 +506,10 @@ namespace CompactHealth
     bool BreathShown = false;
     int PendingPlayer = 0, PendingX = 0, PendingY = 0;
 
-    bool Damaged = false;
-    uint32_t DamageTime = 0;
+    bool Showing = false; // over the breath bar
+    uint32_t ShowTime = 0;
+    uint32_t HealTime = 0; // when healing last showed it
+    float HealedFrom = 0.0f; // the health that healing counts from
     void* TrackedPed = nullptr;
     float TrackedHealth = 0.0f, TrackedArmour = 0.0f;
 
@@ -516,7 +521,7 @@ namespace CompactHealth
         Pending = false;
         BreathShown = false;
         Fade = 1.0f;
-        WeaponIconLayout::Compact = false;
+        WeaponIconLayout::SetCompact(false);
         HealthPos = OriginalHealthPos;
         HealthWidth = OriginalHealthWidth;
         MoneyPos = OriginalMoneyPos;
@@ -528,9 +533,40 @@ namespace CompactHealth
     {
         Enabled = Available && FixSettings().Bool("MAIN.CompactHealthBar");
         TrackedPed = nullptr;
-        Damaged = false;
+        Showing = false;
         if (!Enabled)
             Reset();
+    }
+
+    // Damage and healing bring the health bar up over the breath bar. CPed: health at +0x540, armour at +0x548
+    void Watch(const uint8_t* ped)
+    {
+        const uint32_t now = GetTime();
+        if (Showing && now - ShowTime >= static_cast<uint32_t>(HoldTime + FadeTime))
+            Showing = false;
+
+        const float health = *reinterpret_cast<const float*>(ped + 0x540);
+        const float armour = *reinterpret_cast<const float*>(ped + 0x548);
+        if (ped != TrackedPed || health < TrackedHealth)
+            HealedFrom = health;
+        if (ped == TrackedPed)
+        {
+            const bool damaged = health < TrackedHealth || armour < TrackedArmour;
+            const bool healed = health >= HealedFrom + HealStep && now - HealTime >= HealInterval;
+            if (healed)
+            {
+                HealTime = now;
+                HealedFrom = health;
+            }
+            if (damaged || healed)
+            {
+                Showing = true;
+                ShowTime = now;
+            }
+        }
+        TrackedPed = const_cast<uint8_t*>(ped);
+        TrackedHealth = health;
+        TrackedArmour = armour;
     }
 
     // The start of CHud::DrawPlayerInfo: decides the layout of the frame. The money and the stars are drawn after it
@@ -543,40 +579,24 @@ namespace CompactHealth
 
         const uint8_t focus = std::min<uint8_t>(*reinterpret_cast<uint8_t*>(0xB7CD74), 1);
         const uintptr_t player = 0xB7CD98u + focus * 0x190u;
-        auto ped = *reinterpret_cast<uint8_t**>(player);
-        const uint8_t maxHealth = *reinterpret_cast<uint8_t*>(player + 0x14F);
+        const auto ped = *reinterpret_cast<uint8_t**>(player);
         const bool singlePlayer = *reinterpret_cast<void**>(0xB7CF28) == nullptr; // no second player's ped
-
-        const uint32_t now = GetTime();
-        if (Damaged && now - DamageTime >= static_cast<uint32_t>(HoldTime + FadeTime))
-            Damaged = false;
-        if (ped)
-        {
-            // CPed: health at +0x540, armour at +0x548
-            const float health = *reinterpret_cast<float*>(ped + 0x540);
-            const float armour = *reinterpret_cast<float*>(ped + 0x548);
-            if (ped == TrackedPed && (health < TrackedHealth || armour < TrackedArmour))
-            {
-                Damaged = true;
-                DamageTime = now;
-            }
-            TrackedPed = ped;
-            TrackedHealth = health;
-            TrackedArmour = armour;
-        }
-
-        // The rows are drawn closer together exactly when the game would (below its limit; the limit is out of reach with
-        // MAIN.KeepMoneyAndWantedInPlace)
-        Active = ped && singlePlayer && static_cast<float>(maxHealth) < WeaponIconLayout::HealthLimit;
-        if (!Active)
+        if (!ped || !singlePlayer)
             return;
-        WeaponIconLayout::Compact = true;
+
+        WeaponIconLayout::SetCompact(true);
+        // the width of the default maximum health at most (the game's formula is proportional to the byte)
+        const uint8_t maxHealth = *reinterpret_cast<uint8_t*>(player + 0x14F);
+        HealthWidth = OriginalHealthWidth * std::min(1.0f, DefaultMaxHealth / std::max<float>(maxHealth, 1.0f));
+        if (!WeaponIconLayout::Proportional)
+            return;
+
+        Active = true;
+        Watch(ped);
         HealthPos = OriginalHealthPos - Rise;
         MoneyPos = OriginalMoneyPos - Rise;
         StarsPos = OriginalStarsPos - Rise;
         TimersPos = OriginalTimersPos - Rise;
-        // the width of the default maximum health at most (the game's formula is proportional to the byte)
-        HealthWidth = OriginalHealthWidth * std::min(1.0f, DefaultMaxHealth / std::max<float>(maxHealth, 1.0f));
     }
 
     // The end of CHud::DrawPlayerInfo: the health bar, now that it is known whether the breath bar is in its row
@@ -589,10 +609,10 @@ namespace CompactHealth
         float opacity = 1.0f;
         if (BreathShown)
         {
-            // only for a moment after damage
-            if (!Damaged)
+            // only for a moment after damage or healing
+            if (!Showing)
                 return;
-            const float age = static_cast<float>(GetTime() - DamageTime);
+            const float age = static_cast<float>(GetTime() - ShowTime);
             if (age >= HoldTime + FadeTime)
                 return;
             if (age > HoldTime)
@@ -970,6 +990,7 @@ public:
                     WeaponIconLayout::Available = true;
                     WeaponIconLayout::Apply();
                     OnSettingChange("MAIN.KeepMoneyAndWantedInPlace", []() { WeaponIconLayout::Apply(); });
+                    OnSettingChange("MAIN.ProportionalWeaponIcon", []() { WeaponIconLayout::Apply(); });
                 }
                 else
                     WFP::AppendLog("Hud.ixx: the weapon icon layout could not be set up\r\n");

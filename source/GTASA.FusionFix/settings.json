@@ -159,6 +159,20 @@
       }
     },
     {
+      "id": "MAIN.ProportionalWeaponIcon",
+      "type": "bool",
+      "default": 0,
+      "label": "@proportionalicon",
+      "description": "@proportionalicon.description",
+      "page": "display",
+      "group": "@group.hud",
+      "presets": {
+        "vanilla": 0,
+        "recommended": 0,
+        "enhanced": 0
+      }
+    },
+    {
       "id": "MAIN.KeepMoneyAndWantedInPlace",
       "type": "bool",
       "default": 1,

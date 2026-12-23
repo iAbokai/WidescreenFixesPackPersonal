@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "FixSettings.hpp"
+#include "CfgLayout.hpp"
 #include "automation/asi_automation_frames.h"
 #include <d3d9.h>
 #include "Shared/WidescreenFixConflict.hpp"
@@ -25,6 +26,7 @@ static void InitHooks()
 {
     FixSettings();
     asi_settings::LiveLink::Start();
+    CfgLayout::Install(); // after Start, so that the file watcher sees what it writes
 
     auto pattern = hook::pattern("BF ? ? ? ? 83 C4 ? 3B EF 89 44 24");
     static auto WinMainHook = safetyhook::create_mid(pattern.get_first(), [](SafetyHookContext& regs)

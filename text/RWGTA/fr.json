@@ -45,6 +45,8 @@
   "keepmoneywanted.description": "L'argent, les étoiles de recherche et les minuteurs restent en place quand la santé maximale augmente : la barre de santé reste à côté de l'icône d'arme, qui lui fait de la place. Désactivé donne à la barre sa propre ligne en dessous et les descend, comme dans le jeu d'origine. Sans effet avec la barre de santé compacte.",
   "compacthealth": "Barre de santé compacte",
   "compacthealth.description": "La barre de santé ne dépasse jamais la longueur de la santé maximale par défaut, rien ne descend donc quand le maximum augmente. Avec « Icône d'arme proportionnée », elle monte aussi sur la ligne de la barre d'air, puis l'argent, les étoiles et les minuteurs après elle ; sous l'eau, la barre d'air prend la ligne, et la barre de santé revient un instant par-dessus quand vous êtes blessé ou soigné.",
+  "extrahealthcolor": "Couleur de santé supplémentaire",
+  "extrahealthcolor.description": "Nécessite la barre de santé compacte. La santé au-dessus du maximum par défaut recouvre la barre depuis la gauche d'une seconde couleur, et entièrement à la santé maximale la plus haute possible. Les dégâts retirent cette couleur avant la santé normale.",
   "fov": "Champ de vision",
   "fov.description": "Multiplie le champ de vision des caméras de jeu, en plus de la correction écran large. 1,0 est celui du jeu ; les cinématiques gardent le leur.",
   "fmvmode": "Vidéos",

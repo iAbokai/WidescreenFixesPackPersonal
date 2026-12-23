@@ -476,6 +476,9 @@ namespace WeaponIconLayout
 // breath bar. Without that setting the health bar stays in its own row.
 // With two players each has a bar of his own that does all of this, and the second player's block moves up as far as the
 // money above it did.
+// MAIN.ExtraHealthColor, with the setting above: the health past the default maximum is a second layer in its own colour,
+// on top of the health bar from its left, which covers the whole bar at the highest possible maximum health. The bar
+// under it shows the health up to the default maximum, so damage takes the second layer first.
 namespace CompactHealth
 {
     // (the health bar's row, 77 - 10) - (the breath bar's row, 62 - 6), in HUD units
@@ -495,6 +498,7 @@ namespace CompactHealth
     constexpr float FadeTime = 400.0f;
     constexpr float HealStep = 1.0f; // health gained that counts as healing
     constexpr uint32_t HealInterval = 3000; // healing shows the bar this often at most (mods that regenerate health)
+    constexpr uint8_t ExtraRed = 0xF1, ExtraGreen = 0x3F, ExtraBlue = 0x12; // the second layer's colour
 
     bool Available = false;
     bool SecondAvailable = false; // every place the second player's rows need was found too
@@ -512,6 +516,22 @@ namespace CompactHealth
     float SecondBreathPos = OriginalSecondBreathPos;
     float SecondIconPos = OriginalSecondIconPos;
     float Fade = 1.0f; // the share of the health bar's opacity, applied to its colours
+
+    // The two layers of the bar being drawn
+    struct Layers
+    {
+        float Percent = -1.0f; // the bar's own fill; negative: as the game says
+        float Extra = 0.0f;    // the second layer's share of the bar, from the left
+    };
+    Layers Drawn;
+    bool ExtraAvailable = false;
+    bool ExtraEnabled = false; // MAIN.ExtraHealthColor
+
+    // What MAIN.ExtraHealthColor needs of the game
+    float(__cdecl* GetStatModifier)(int) = nullptr;                  // CStats::GetFatAndMuscleModifier
+    void(__cdecl* DrawRectangle)(const CRect&, const CRGBA&) = nullptr; // CSprite2d::DrawRect
+    const float* BorderScaleX = nullptr; // what CSprite2d::DrawBarChart multiplies the screen's size by for its border
+    const float* BorderScaleY = nullptr;
 
     // One player's health bar
     struct Bar
@@ -555,6 +575,7 @@ namespace CompactHealth
     void Apply()
     {
         Enabled = Available && FixSettings().Bool("MAIN.CompactHealthBar");
+        ExtraEnabled = ExtraAvailable && FixSettings().Bool("MAIN.ExtraHealthColor");
         Bars[0] = {};
         Bars[1] = {};
         if (!Enabled)
@@ -629,6 +650,31 @@ namespace CompactHealth
         SecondIconPos = OriginalSecondIconPos - Rise;
     }
 
+    // highest: the highest maximum health the game has. The game fills the bar with health / maximum; with a raised
+    // maximum the bar is shorter than that here, so it shows health / default maximum
+    Layers SplitHealth(float health, float maxHealth, float highest)
+    {
+        Layers layers;
+        if (maxHealth > DefaultMaxHealth)
+            layers.Percent = std::clamp(health, 0.0f, DefaultMaxHealth) * 100.0f / DefaultMaxHealth;
+        const float span = std::max(highest, maxHealth) - DefaultMaxHealth; // (a mod's maximum may be higher)
+        if (health > DefaultMaxHealth && span > 0.0f)
+            layers.Extra = std::min(1.0f, (health - DefaultMaxHealth) / span);
+        return layers;
+    }
+
+    // The second layer, over the bar's fill and inside its black border, whose sizes are CSprite2d::DrawBarChart's
+    void DrawExtraHealth(float x, float y, float width, float height, float share, uint8_t alpha)
+    {
+        const float borderX = 2.0f * *BorderScaleX * static_cast<float>(*reinterpret_cast<int*>(0xC17044)); // screen width
+        const float borderY = 2.0f * *BorderScaleY * static_cast<float>(*reinterpret_cast<int*>(0xC17048)); // and height
+        const float inside = width - 2.0f * borderX;
+        if (inside <= 0.0f)
+            return;
+        const CRect rect(x + borderX, y + borderY, x + borderX + inside * share, y + height - borderY);
+        DrawRectangle(rect, CRGBA(ExtraRed, ExtraGreen, ExtraBlue, alpha));
+    }
+
     // CHud::DrawHealth, no longer than at the default maximum health when the setting applies (the game's formula is
     // proportional to the byte, and each player has his own)
     injector::hook_back<void(__cdecl*)(int, int, int)> hbDrawHealth;
@@ -638,9 +684,13 @@ namespace CompactHealth
         {
             const uint8_t maxHealth = *reinterpret_cast<uint8_t*>(PlayerInfo(player & 1) + 0x14F);
             HealthWidth = OriginalHealthWidth * std::min(1.0f, DefaultMaxHealth / std::max<float>(maxHealth, 1.0f));
+            const auto ped = *reinterpret_cast<const uint8_t**>(PlayerInfo(player & 1));
+            if (ExtraEnabled && ped) // 10: the maximum health the bar's full width stands for (176)
+                Drawn = SplitHealth(*reinterpret_cast<const float*>(ped + 0x540), maxHealth, GetStatModifier(10));
         }
         hbDrawHealth.fun(player, x, y);
         HealthWidth = OriginalHealthWidth;
+        Drawn = {};
     }
 
     // The end of CHud::DrawPlayerInfo: the health bars, now that it is known whether the breath bars are in their rows
@@ -706,7 +756,11 @@ namespace CompactHealth
             colour = Faded(colour);
             addedColour = Faded(addedColour);
         }
+        if (Drawn.Percent >= 0.0f)
+            progress = Drawn.Percent;
         hbDrawBarChart.fun(x, y, width, height, progress, added, percentage, border, colour, addedColour);
+        if (Drawn.Extra > 0.0f)
+            DrawExtraHealth(x, y, width, height, Drawn.Extra, static_cast<uint8_t>(colour >> 24));
     }
 
     bool CallsFunction(uintptr_t call, uintptr_t function)
@@ -775,9 +829,23 @@ namespace CompactHealth
         }
         else
             WFP::AppendLog("Hud.ixx: the compact health bar is for a single player only here\r\n");
+        // MAIN.ExtraHealthColor. The border's two multiplications are followed to wherever they read from
+        if (CallsFunction(0x5892E0, 0x559AF0)    // CStats::GetFatAndMuscleModifier, in CHud::DrawHealth
+            && CallsFunction(0x7286F3, 0x727B60) // CSprite2d::DrawRect, in CSprite2d::DrawBarChart
+            && injector::ReadMemory<uint16_t>(0x7288F5, true) == 0x0DD8 && injector::ReadMemory<uint16_t>(0x728864, true) == 0x0DD8)
+        {
+            GetStatModifier = reinterpret_cast<decltype(GetStatModifier)>(0x559AF0);
+            DrawRectangle = reinterpret_cast<decltype(DrawRectangle)>(0x727B60);
+            BorderScaleX = injector::ReadMemory<const float*>(0x7288F5 + 2, true);
+            BorderScaleY = injector::ReadMemory<const float*>(0x728864 + 2, true);
+            ExtraAvailable = true;
+        }
+        else
+            WFP::AppendLog("Hud.ixx: the extra health color could not be set up\r\n");
         Available = true;
         Apply();
         OnSettingChange("MAIN.CompactHealthBar", []() { Apply(); });
+        OnSettingChange("MAIN.ExtraHealthColor", []() { Apply(); });
     }
 }
 

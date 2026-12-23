@@ -201,6 +201,20 @@
       }
     },
     {
+      "id": "MAIN.ExtraHealthColor",
+      "type": "bool",
+      "default": 0,
+      "label": "@extrahealthcolor",
+      "description": "@extrahealthcolor.description",
+      "page": "display",
+      "group": "@group.hud",
+      "presets": {
+        "vanilla": 0,
+        "recommended": 0,
+        "enhanced": 0
+      }
+    },
+    {
       "id": "MAIN.ZoneNameWidthScale",
       "type": "float",
       "default": 1.0,

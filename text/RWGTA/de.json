@@ -45,6 +45,8 @@
   "keepmoneywanted.description": "Geld, Fahndungssterne und Zeitanzeigen bleiben an ihrem Platz, wenn die maximale Gesundheit erhöht wird: Der Lebensbalken bleibt neben dem Waffensymbol, das ihm Platz macht. Aus gibt dem Balken eine eigene Zeile darunter und schiebt sie nach unten, wie im Originalspiel. Mit dem kompakten Lebensbalken ohne Wirkung.",
   "compacthealth": "Kompakter Lebensbalken",
   "compacthealth.description": "Der Lebensbalken wird nie länger als bei der normalen maximalen Gesundheit, daher rutscht bei erhöhtem Maximum nichts nach unten. Mit „Proportionales Waffensymbol“ rückt er außerdem in die Zeile des Atembalkens, und Geld, Fahndungssterne und Zeitanzeigen folgen nach oben; unter Wasser übernimmt der Atembalken die Zeile, und bei Schaden oder Heilung erscheint der Lebensbalken kurz darüber.",
+  "extrahealthcolor": "Farbe für zusätzliche Gesundheit",
+  "extrahealthcolor.description": "Benötigt den kompakten Lebensbalken. Gesundheit über dem normalen Maximum überdeckt den Balken von links in einer zweiten Farbe, beim höchstmöglichen Maximum ganz. Schaden nimmt zuerst diese Farbe, dann die normale Gesundheit.",
   "fov": "Sichtfeld",
   "fov.description": "Vervielfacht das Sichtfeld der Spielkameras, zusätzlich zur Breitbildkorrektur. 1,0 ist das des Spiels; Zwischensequenzen behalten ihres.",
   "fmvmode": "Videos",

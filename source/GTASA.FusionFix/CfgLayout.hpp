@@ -43,6 +43,7 @@ namespace CfgLayout
         { "MAIN.KeepMoneyAndWantedInPlace", "Money and stars stay put when max health grows" },
         { "MAIN.CompactHealthBar", "Health bar never gets longer than at the start" },
         { "MAIN.ExtraHealthColor", "Health over 100 in a second color (needs CompactHealthBar)" },
+        { "MAIN.ExtraHealthColorRGB", "That second color", "#RRGGBB" },
 
         { "", "Cutscenes and videos" },
         { "MAIN.CutsceneBorders", "Black bars" },

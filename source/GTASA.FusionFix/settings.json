@@ -215,6 +215,16 @@
       }
     },
     {
+      "id": "MAIN.ExtraHealthColorRGB",
+      "type": "color",
+      "default": "#F72627",
+      "label": "@extrahealthcolorrgb",
+      "description": "@extrahealthcolorrgb.description",
+      "page": "display",
+      "group": "@group.hud",
+      "visibility": "editor"
+    },
+    {
       "id": "MAIN.ZoneNameWidthScale",
       "type": "float",
       "default": 1.0,
@@ -322,7 +332,7 @@
     {
       "id": "MAIN.RadarHeight",
       "type": "float",
-      "default": 78.0,
+      "default": 79.3,
       "min": 60,
       "max": 140,
       "step": 0.5,
@@ -336,8 +346,8 @@
       ],
       "presets": {
         "vanilla": 76.0,
-        "recommended": 78.0,
-        "enhanced": 78.0
+        "recommended": 79.3,
+        "enhanced": 79.3
       }
     },
     {

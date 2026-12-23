@@ -498,7 +498,6 @@ namespace CompactHealth
     constexpr float FadeTime = 400.0f;
     constexpr float HealStep = 1.0f; // health gained that counts as healing
     constexpr uint32_t HealInterval = 3000; // healing shows the bar this often at most (mods that regenerate health)
-    constexpr uint8_t ExtraRed = 0xF1, ExtraGreen = 0x3F, ExtraBlue = 0x12; // the second layer's colour
 
     bool Available = false;
     bool SecondAvailable = false; // every place the second player's rows need was found too
@@ -526,6 +525,7 @@ namespace CompactHealth
     Layers Drawn;
     bool ExtraAvailable = false;
     bool ExtraEnabled = false; // MAIN.ExtraHealthColor
+    uint32_t ExtraColor = 0; // the second layer's colour, 0xRRGGBBAA (MAIN.ExtraHealthColorRGB)
 
     // What MAIN.ExtraHealthColor needs of the game
     float(__cdecl* GetStatModifier)(int) = nullptr;                  // CStats::GetFatAndMuscleModifier
@@ -572,10 +572,18 @@ namespace CompactHealth
         SecondIconPos = OriginalSecondIconPos;
     }
 
+    // "#RRGGBB" or "#RRGGBBAA" (the settings library gives the default for anything else in the .cfg)
+    uint32_t ParseColor(const std::string& text)
+    {
+        const uint32_t value = std::strtoul(text.c_str() + (text.empty() ? 0 : 1), nullptr, 16);
+        return text.size() == 9 ? value : (value << 8) | 0xFF;
+    }
+
     void Apply()
     {
         Enabled = Available && FixSettings().Bool("MAIN.CompactHealthBar");
         ExtraEnabled = ExtraAvailable && FixSettings().Bool("MAIN.ExtraHealthColor");
+        ExtraColor = ParseColor(FixSettings().String("MAIN.ExtraHealthColorRGB"));
         Bars[0] = {};
         Bars[1] = {};
         if (!Enabled)
@@ -672,7 +680,8 @@ namespace CompactHealth
         if (inside <= 0.0f)
             return;
         const CRect rect(x + borderX, y + borderY, x + borderX + inside * share, y + height - borderY);
-        DrawRectangle(rect, CRGBA(ExtraRed, ExtraGreen, ExtraBlue, alpha));
+        DrawRectangle(rect, CRGBA(static_cast<uint8_t>(ExtraColor >> 24), static_cast<uint8_t>(ExtraColor >> 16),
+            static_cast<uint8_t>(ExtraColor >> 8), static_cast<uint8_t>(alpha * (ExtraColor & 0xFF) / 255)));
     }
 
     // CHud::DrawHealth, no longer than at the default maximum health when the setting applies (the game's formula is
@@ -846,6 +855,7 @@ namespace CompactHealth
         Apply();
         OnSettingChange("MAIN.CompactHealthBar", []() { Apply(); });
         OnSettingChange("MAIN.ExtraHealthColor", []() { Apply(); });
+        OnSettingChange("MAIN.ExtraHealthColorRGB", []() { Apply(); });
     }
 }
 

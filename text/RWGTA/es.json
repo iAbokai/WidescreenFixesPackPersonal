@@ -47,6 +47,8 @@
   "compacthealth.description": "La barra de salud nunca es más larga que con la salud máxima por defecto, así que nada baja cuando el máximo aumenta. Con «Icono de arma proporcional», además sube a la fila de la barra de aire y tras ella el dinero, las estrellas y los temporizadores; bajo el agua la barra de aire ocupa la fila, y la barra de salud vuelve un momento por encima al recibir daño o curarte.",
   "extrahealthcolor": "Color de salud extra",
   "extrahealthcolor.description": "Requiere la barra de salud compacta. La salud por encima del máximo por defecto cubre la barra desde la izquierda con un segundo color, y por completo con la salud máxima más alta posible. El daño quita ese color antes que la salud normal.",
+  "extrahealthcolorrgb": "Valor del color de salud extra",
+  "extrahealthcolorrgb.description": "El color de la salud extra, como #RRGGBB (#RRGGBBAA para que sea translúcido).",
   "fov": "Campo de visión",
   "fov.description": "Multiplica el campo de visión de las cámaras de juego, además de la corrección panorámica. 1,0 es el del juego; las cinemáticas mantienen el suyo.",
   "fmvmode": "Vídeos",

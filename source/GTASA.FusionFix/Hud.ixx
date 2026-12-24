@@ -801,9 +801,7 @@ namespace CompactHealth
             { 0x58EECE, 0x0DD8, 0x866CA4, &SecondHealthPos }, // (194)
             { 0x58EF9F, 0x0DD8, 0x866CA0, &SecondArmourPos }, // (164)
             { 0x58F16E, 0x0DD8, 0x866C9C, &SecondBreathPos }, // (179)
-            { 0x58F978, 0x0DD8, 0x866C80, &SecondIconPos },   // the weapon icon's (138) and the ammo's below it
-            { 0x58FA67, 0x05D9, 0x866C80, &SecondIconPos },
-        };
+        }; // (the second player's weapon icon and ammo take SecondIconPos in WeaponColumn)
         bool ok = true;
         for (const auto& operand : operands)
             ok = WeaponIconLayout::Matches(operand.instruction, operand.opcode, operand.original) && ok;
@@ -870,24 +868,76 @@ void __cdecl DrawHudElement()
         CompactHealth::End();
 }
 
-// CHud::DrawWeaponIcon draws the weapon's icon as a sprite at a pixel position, not through the HUD's offset: the
-// offset moves the position instead (the fist's picture too, so it isn't moved twice)
-injector::hook_back<void(__cdecl*)(void*, int, int, float)> hbDrawWeaponIcon;
-int g_weaponIconX = 0; // where the game put the player's icon
-void __cdecl DrawWeaponIcon(void* ped, int x, int y, float alpha)
+// CHud::DrawPlayerInfo draws each player's weapon icon and ammo with CHud::DrawWeaponIcon and CHud::DrawAmmo. With two
+// players on one screen it places the second's without the screen's scale (they are under the first's only at 640x448,
+// elsewhere on top of the second's health bar), and New 2 Player Deluxe places them itself. The two functions are hooked
+// at their entries, so whoever draws the second player's, they go in the first's column, on the second's own row
+namespace WeaponColumn
 {
-    g_weaponIconX = x;
-    WeaponIconLayout::Update(ped);
-    float offset = g_drawOffsetX;
-    g_drawOffsetX = 0.0f;
-    hbDrawWeaponIcon.fun(ped, x + int(std::lround(offset)), y, alpha);
-    g_drawOffsetX = offset;
-}
+    int IconX = 0, AmmoX = 0; // where the first player's went
 
-// The game places the second player's icon without the screen's scale, so that it is under the player's only at 640x448
-void __cdecl DrawSecondWeaponIcon(void* ped, int, int y, float alpha)
-{
-    DrawWeaponIcon(ped, g_weaponIconX, y, alpha);
+    const void* PedOf(int player) { return *reinterpret_cast<void**>(0xB7CD98 + player * 0x190); }
+    int Focus() { return *reinterpret_cast<uint8_t*>(0xB7CD74); } // CWorld::PlayerInFocus
+
+    // With one screen for both players: in a split screen each is drawn on his own screen, as the player in focus
+    bool IsSecond(const void* ped) { return ped && Focus() == 0 && ped == PedOf(1); }
+
+    // The second player's row, `below` HUD units under the icon's top, worked out as the game does
+    int SecondRow(float below)
+    {
+        const auto GetYPosBasedOnHealth = reinterpret_cast<float(__cdecl*)(uint8_t, float, int8_t)>(0x588B60);
+        const float y = (CompactHealth::SecondIconPos + below) * static_cast<float>(RsGlobal->height) * fHUDHeightTR;
+        return static_cast<int>(GetYPosBasedOnHealth(0, y, 12));
+    }
+
+    // The icon is a sprite at a pixel position, not drawn through the HUD's offset: the offset moves the position instead
+    // (the fist's picture too, so it isn't moved twice)
+    SafetyHookInline shDrawWeaponIcon = {};
+    void __cdecl DrawWeaponIcon(void* ped, int x, int y, float alpha)
+    {
+        WeaponIconLayout::Update(ped);
+        if (IsSecond(ped) && IconX)
+        {
+            x = IconX;
+            y = SecondRow(0.0f);
+        }
+        else if (ped == PedOf(Focus()))
+            IconX = x;
+        const float offset = g_drawOffsetX;
+        g_drawOffsetX = 0.0f;
+        shDrawWeaponIcon.unsafe_ccall(ped, x + int(std::lround(offset)), y, alpha);
+        g_drawOffsetX = offset;
+    }
+
+    SafetyHookInline shDrawAmmo = {};
+    void __cdecl DrawAmmo(void* ped, int x, int y, float alpha)
+    {
+        if (IsSecond(ped) && AmmoX)
+        {
+            x = AmmoX;
+            y = SecondRow(WeaponIconLayout::AmmoOffset[1]);
+        }
+        else if (ped == PedOf(Focus()))
+            AmmoX = x;
+        shDrawAmmo.unsafe_ccall(ped, x, y, alpha);
+    }
+
+    void Install()
+    {
+        // The functions' first instructions, or the jump of a mod that hooked them before
+        const auto entry = [](uintptr_t function, uint8_t first)
+        {
+            const auto byte = injector::ReadMemory<uint8_t>(function, true);
+            return byte == first || byte == 0xE9;
+        };
+        if (entry(0x58D7D0, 0xA1) && entry(0x5893B0, 0x53))
+        {
+            shDrawWeaponIcon = safetyhook::create_inline(0x58D7D0, DrawWeaponIcon);
+            shDrawAmmo = safetyhook::create_inline(0x5893B0, DrawAmmo);
+        }
+        if (!shDrawWeaponIcon || !shDrawAmmo)
+            WFP::AppendLog("Hud.ixx: the weapon icons could not be set up\r\n");
+    }
 }
 
 injector::hook_back<void(__cdecl*)()> hbDrawTripSkip;
@@ -1127,13 +1177,7 @@ public:
             // Scope each element independently, including its buffered text.
             pattern = hook::pattern("81 EC A0 01 00 00 0F B6 05 ? ? ? ? 69 C0 90 01 00 00");
             HudDrawHooks[0] = safetyhook::create_inline(pattern.get_first(), DrawHudElement<0, false>);
-            // CHud::DrawPlayerInfo's two CHud::DrawWeaponIcon calls (the player's and the second player's)
-            auto icon1 = hook::pattern("E8 ? ? ? ? 8B 3D ? ? ? ? 83 C4 10 85 FF 74");
-            auto icon2 = hook::pattern("E8 ? ? ? ? 83 C4 10 DB");
-            {
-                hbDrawWeaponIcon.fun = injector::MakeCALL(icon1.get_first(), DrawWeaponIcon, true).get();
-                injector::MakeCALL(icon2.get_first(), DrawSecondWeaponIcon, true);
-            }
+            WeaponColumn::Install();
             // The three maximum health comparisons (CHud::GetYPosBasedOnHealth, the timers, the wanted stars) and the
             // two places that put the ammo below the icon's top
             {

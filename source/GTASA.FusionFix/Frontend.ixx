@@ -25,6 +25,7 @@ export ProtectedGameRef<float> ResYInvRef;
 
 // The weapon icon's height in HUD units: the fixed one, as wide as the icon is. The HUD can change it per player (Hud.ixx).
 export float fWeaponIconHeight = 47.0f;
+export float fHUDHeightTR = 1.0f / 448.0f; // the top-right block's vertical unit
 
 std::vector<std::pair<float, float>> vHudScalePtrs;
 
@@ -293,8 +294,7 @@ public:
 
             auto UpdateMenuLayout = [](int Width, int Height)
             {
-                const float screenAspect = static_cast<float>(Width) / static_cast<float>(Height);
-                const float fAspectRatio = HUD_ASPECT_RATIO(screenAspect);
+                const float fAspectRatio = static_cast<float>(Width) / static_cast<float>(Height);
 
                 ResXInvRef = INV_SCREEN_WIDTH(fAspectRatio);
                 ResYInvRef = INV_DEFAULT_SCREEN_HEIGHT_MENU;
@@ -639,7 +639,6 @@ public:
                 static float fHUDHeight = 1.0f / 448.0f;
                 // The same, times the top-right block's own scale
                 static float fHUDWidthTR = 1.0f / 640.0f;
-                static float fHUDHeightTR = 1.0f / 448.0f;
                 // The text size of the zone and vehicle names (width, height): the HUD's, times their own scale
                 static float fZoneTextWidth = 1.0f / 640.0f, fZoneTextHeight = 1.0f / 448.0f;
                 static float fVehicleTextWidth = 1.0f / 640.0f, fVehicleTextHeight = 1.0f / 448.0f;
@@ -717,15 +716,12 @@ public:
 
                 onResChange() += [](int Width, int Height)
                 {
-                    const float screenAspect = static_cast<float>(Width) / static_cast<float>(Height);
-                    const float fAspectRatio = HUD_ASPECT_RATIO(screenAspect);
-
-                    // (1 for every screen that is not taller than it is wide)
-                    const float fYFactor = HUD_Y_FACTOR(screenAspect);
+                    // Sizes follow the screen's height and keep their shape at any ratio, on a screen taller than it is
+                    // wide too (one half of New 2 Player Deluxe's split screen): the radar and the HUD are as large there
+                    const float fAspectRatio = static_cast<float>(Width) / static_cast<float>(Height);
 
                     fHUDWidth = INV_SCREEN_WIDTH(fAspectRatio);
-                    fHUDHeight = INV_DEFAULT_SCREEN_HEIGHT_MENU * fYFactor;
-                    fCrosshairsHeight = (1.0f / 480.0f) * fYFactor;
+                    fHUDHeight = INV_DEFAULT_SCREEN_HEIGHT_MENU;
 
                     fHUDWidth *= std::clamp(fHudWidthScale, 0.25f, 4.0f);
                     fHUDHeight *= std::clamp(fHudHeightScale, 0.25f, 4.0f);
@@ -740,7 +736,7 @@ public:
                     fVehicleTextWidth = fHUDWidth * std::clamp(fVehicleNameWidthScale, 0.25f, 4.0f);
                     fVehicleTextHeight = fHUDHeight * std::clamp(fVehicleNameHeightScale, 0.25f, 4.0f);
 
-                    fWeaponIconScaleX = 0.17343046f / (HUD_ASPECT_RATIO(CDraw::GetAspectRatio()) / (4.0f / 3.0f));
+                    fWeaponIconScaleX = 0.17343046f / (CDraw::GetAspectRatio() / (4.0f / 3.0f));
                     fWeaponIconScaleX *= std::clamp(fHudWidthScale, 0.25f, 4.0f) * fTopRightWidth;
                 };
 

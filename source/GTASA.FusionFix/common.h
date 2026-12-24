@@ -22,16 +22,11 @@
 #define SCREEN_STRETCH_FROM_BOTTOM(a) (SCREEN_HEIGHT - SCREEN_STRETCH_Y(a))
 
 #define SCREEN_SCALE_X(a) SCREEN_SCALE_AR(SCREEN_STRETCH_X(a))
-#define SCREEN_SCALE_Y(a) (SCREEN_STRETCH_Y(a) * HUD_Y_FACTOR(SCREEN_ASPECT_RATIO))
+#define SCREEN_SCALE_Y(a) SCREEN_STRETCH_Y(a)
 #define SCREEN_SCALE_FROM_RIGHT(a) (SCREEN_WIDTH - SCREEN_SCALE_X(a))
 #define SCREEN_SCALE_FROM_BOTTOM(a) (SCREEN_HEIGHT - SCREEN_SCALE_Y(a))
 
-// The ratio the HUD is laid out for: the screen's, except on a screen taller than it is wide (one half of a split screen
-// with New 2 Player Deluxe's 4:3 off), where the game's own horizontal scale is kept so that everything fits its width
-#define HUD_ASPECT_RATIO(ar) ((ar) < 1.0f ? DEFAULT_ASPECT_RATIO : (ar))
-// ...and its vertical scale follows the horizontal one, so that the HUD keeps its proportions: 1 for every other screen
-#define HUD_Y_FACTOR(ar) ((ar) < 1.0f ? (ar) / DEFAULT_ASPECT_RATIO : 1.0f)
-#define SCREEN_SCALE_AR(a) ((a) * DEFAULT_ASPECT_RATIO / HUD_ASPECT_RATIO(SCREEN_ASPECT_RATIO))
+#define SCREEN_SCALE_AR(a) ((a) * DEFAULT_ASPECT_RATIO / SCREEN_ASPECT_RATIO)
 #define SCALE_AND_CENTER_X(x) ((SCREEN_WIDTH == DEFAULT_SCREEN_WIDTH) ? (x) : (SCREEN_WIDTH - SCREEN_SCALE_X(DEFAULT_SCREEN_WIDTH)) / 2 + SCREEN_SCALE_X((x)))
 
 #define PI (float)M_PI

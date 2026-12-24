@@ -192,7 +192,8 @@ static void DrawPillarBars(const CRect& content, float top, float bottom)
 
 export void DrawPillarBars43()
 {
-    if (std::abs(fWidescreenHudOffset43) > 0.0f)
+    // Only a screen wider than 4:3 has anything beside a 4:3 picture (the offset is positive on a narrower one)
+    if (fWidescreenHudOffset43 < 0.0f)
     {
         VertexAlphaScope vertexAlpha;
         g_drawingBars = true;
@@ -716,7 +717,9 @@ public:
 
                 onResChange() += [](int Width, int Height)
                 {
-                    fZero = fWidescreenHudOffset43;
+                    // Never to the right of the screen's edge: on a screen narrower than 4:3 the offset is positive, and
+                    // the characters on the left would not be drawn (the help box in a half of a split screen)
+                    fZero = std::min(fWidescreenHudOffset43, 0.0f);
                 };
             }
         };

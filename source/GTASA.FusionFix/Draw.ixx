@@ -127,8 +127,7 @@ public:
         lastScreenWidth = RsGlobal->width;
         lastScreenHeight = RsGlobal->height;
 
-        // (a screen taller than it is wide has the HUD laid out over its width: nothing to center, see common.h)
-        fWidescreenHudOffset43 = ratio < 1.0f ? 0.0f : CalculateWidescreenOffset(SCREEN_HEIGHT * (4.0f / 3.0f), SCREEN_HEIGHT, SCREEN_WIDTH, SCREEN_HEIGHT, 0.0, true);
+        fWidescreenHudOffset43 = CalculateWidescreenOffset(SCREEN_HEIGHT * (4.0f / 3.0f), SCREEN_HEIGHT, SCREEN_WIDTH, SCREEN_HEIGHT, 0.0, true);
 
         fWidescreenHudOffset = GetConstraintOffset(fHudAspectRatioConstraint, 0.0f);
 

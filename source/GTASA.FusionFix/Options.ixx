@@ -325,6 +325,8 @@ namespace
     // the fix's pages
     constexpr const char* NativeRows[] = { "MAIN.CutsceneBorders", "MAIN.FPSLimit" };
 
+    std::string ModelLanguage; // the language the open model's texts are in
+
     void OpenModel()
     {
         HMODULE self = nullptr;
@@ -333,7 +335,8 @@ namespace
         hidden.insert(std::begin(NativeRows), std::end(NativeRows));
         if (MaxMultiSampling)
             hidden.insert("GRAPHICS.AntiAliasing");
-        Model.OpenPlugins(self, LanguageTag(), PageRows, hidden, true);
+        ModelLanguage = LanguageTag();
+        Model.OpenPlugins(self, ModelLanguage, PageRows, hidden, true);
     }
 
     // The model's row of a setting on the game's screens
@@ -422,7 +425,8 @@ namespace
                 SetText("WFPOPT", RWGTAMenu::PluginText(FixSettings(), LanguageTag(), "menu.plugins"));
             if (JoinedScreen(screen))
             {
-                if (!Model.IsOpen())
+                // (opened again when the language changes on the spot: a menu mod can put it on these screens)
+                if (!Model.IsOpen() || ModelLanguage != LanguageTag())
                     OpenModel();
                 FillJoined();
             }

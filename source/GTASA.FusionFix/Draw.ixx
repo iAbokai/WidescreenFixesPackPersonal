@@ -87,6 +87,7 @@ private:
 
     static inline float ms_fScaledFOV;
     static inline float ms_fScaledOf = -1.0f;   // the game's field of view that ms_fScaledFOV was made from
+    static inline bool ms_bScaledForScene = false; // and whether for a cutscene or scripted shot
     static inline float ms_fSpriteScale = 1.0f;
 public:
     static inline bool ms_bProperScaling = true;
@@ -97,12 +98,16 @@ public:
     static void UpdateScaledFOV(float fov);
     static void CalculateAspectRatio();
     static float GetFOV() { return ms_fFOV; }
-    // The field of view the cameras use. Another mod that sets the game's field of view after CDraw::SetFOV (a driving
-    // camera that widens it with the speed) is followed: the scaled one is made again when the game's has changed
+    // A cutscene or a scripted shot: the cameras get the cutscene correction, not the gameplay one
+    static bool IsScene();
+    // The field of view the cameras use, made again when what the game has now isn't what it was made from: another mod
+    // set the game's field of view after CDraw::SetFOV (a driving camera), or the camera that set it last isn't the one
+    // being drawn. In New 2 Player Deluxe's split screen a scripted cutscene kept a gameplay correction (player 2's
+    // camera, most likely, at the same 70 degrees) and came out wider
     static float GetScaledFOV()
     {
         const float fov = ms_fFOV;
-        if (fov != ms_fScaledOf)
+        if (fov != ms_fScaledOf || IsScene() != ms_bScaledForScene)
             UpdateScaledFOV(fov);
         return ms_fScaledFOV;
     }
@@ -441,10 +446,16 @@ void CDraw::SetFOV(float fov)
     UpdateScaledFOV(fov);
 }
 
+bool CDraw::IsScene()
+{
+    return CCutsceneMgr::IsRunning() || TheCamera->m_bWideScreenOn;
+}
+
 void CDraw::UpdateScaledFOV(float fov)
 {
     ms_fScaledOf = fov;
-    if (!CCutsceneMgr::IsRunning() && !TheCamera->m_bWideScreenOn)
+    ms_bScaledForScene = IsScene();
+    if (!ms_bScaledForScene)
     {
         g_cutsceneCameraZoom = 1.0f;
         ms_fSpriteScale = 1.0f;

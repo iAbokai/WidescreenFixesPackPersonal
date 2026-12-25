@@ -6,6 +6,7 @@
 #include <functional>
 #include <iterator>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -83,7 +84,7 @@ namespace CfgLayout
         { "MAIN.CutsceneBordersMenu", "Cutscene Borders row in Display Setup" },
     };
 
-    constexpr size_t Width = 100; // the longest line
+    constexpr size_t Width = 100; // the length of a topic's title line
     // A line of the header the library writes: only a file with it is laid out again
     constexpr std::string_view LibraryHeader = "; Change the settings here or in FusionFixHub;";
     // A line of the header of the layout before this one (with [MISC] and [GRAPHICS] sections): laid out again too
@@ -123,28 +124,36 @@ namespace CfgLayout
         return asi_settings::detail::ValueToText(s, s.defaultValue);
     }
 
-    // Appends a setting's line, its comment going on in further comment lines when it doesn't fit
-    inline void Wrap(std::string& out, std::string line, std::string_view comment)
+    // A line without a value (saved half typed, say) reads as one whose value is the comment behind it, and the
+    // library keeps and writes that text back like any value it can't read, even after the line has been fixed by
+    // hand. For such a value: what was typed in front of the comment, which may be nothing
+    inline std::optional<std::string> WithoutComment(const asi_settings::Setting& s, std::string_view value)
     {
-        const size_t column = line.size() - 2; // where the ';' is
-        bool first = true;
-        while (!comment.empty())
+        const size_t at = value.find(';');
+        if (at == std::string_view::npos || (at != 0 && value.find(" [" + DefaultText(s) + "]") == std::string_view::npos))
+            return std::nullopt;
+        std::string_view typed = value.substr(0, at);
+        while (!typed.empty() && (typed.back() == ' ' || typed.back() == '\t'))
+            typed.remove_suffix(1);
+        return std::string(typed);
+    }
+
+    // Sets such values again, which makes the library forget the text: to what was typed, else to the value it has in
+    // effect. True when the file had any
+    inline bool Repair(asi_settings::Plugin& settings, const asi_settings::CfgFile& file)
+    {
+        bool repaired = false;
+        for (const auto& s : settings.GetDescription().settings)
         {
-            const size_t space = comment.find(' ');
-            const std::string_view word = comment.substr(0, space);
-            comment.remove_prefix(space == std::string_view::npos ? comment.size() : space + 1);
-            if (!first && line.size() + 1 + word.size() > Width)
-            {
-                out += line + "\r\n";
-                line = std::string(column, ' ') + "; ";
-                first = true;
-            }
-            if (!first)
-                line += ' ';
-            line += word;
-            first = false;
+            const std::string* value = file.Find(s.section, s.key);
+            const auto typed = value ? WithoutComment(s, *value) : std::nullopt;
+            if (!typed)
+                continue;
+            if (typed->empty() || settings.Set(s.id, *typed, true) != ASI_SETTINGS_OK)
+                settings.Set(s.id, settings.Wanted(s.id), true);
+            repaired = true;
         }
-        out += line + "\r\n";
+        return repaired;
     }
 
     inline std::string Title(std::string_view text)
@@ -225,7 +234,8 @@ namespace CfgLayout
             for (const auto& row : block.rows)
             {
                 keyWidth = std::max(keyWidth, row.key.size());
-                valueWidth = std::max(valueWidth, std::min(row.value.size(), ValueWidth));
+                if (row.value.size() <= ValueWidth) // a longer one moves only its own comment
+                    valueWidth = std::max(valueWidth, row.value.size());
             }
         }
         // All settings are in one section, whose line goes above the first topic
@@ -248,7 +258,7 @@ namespace CfgLayout
                 std::string line = row.key + std::string(keyWidth - row.key.size(), ' ') + " = " + row.value;
                 if (row.value.size() < valueWidth)
                     line.append(valueWidth - row.value.size(), ' ');
-                Wrap(out, line + " ; ", row.comment);
+                out += line + " ; " + row.comment + "\r\n"; // one line each, however long
             }
         }
 
@@ -290,8 +300,9 @@ namespace CfgLayout
     }
 
     // Lays the settings file out again if the library (or an editor using it) wrote it since. A file that is laid out
-    // already, or written by hand, stays as it is
-    inline void Tidy()
+    // already, or written by hand, stays as it is; only at start is a line that lost its value repaired in it (not
+    // while the game runs, when an editor may be in the middle of that line)
+    inline void Tidy(bool starting = false)
     {
         try
         {
@@ -304,9 +315,16 @@ namespace CfgLayout
                 std::ifstream file(path, std::ios::binary);
                 return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
             };
-            const std::string content = read();
+            std::string content = read();
             // (a place the user can't write to is left to the library, which writes its fallback instead)
-            if ((content.find(LibraryHeader) == std::string::npos && content.find(OldHeader) == std::string::npos) || !asi_settings::UserCanWrite(path))
+            if (!asi_settings::UserCanWrite(path))
+                return;
+            const bool written = content.find(LibraryHeader) != std::string::npos || content.find(OldHeader) != std::string::npos;
+            if (!written && !starting)
+                return;
+            if (Repair(settings, asi_settings::ParseCfg(content)))
+                content = read(); // as the library wrote it now
+            else if (!written)
                 return;
             asi_settings::Texts english = settings.GetTexts();
             english.Select("en");
@@ -323,7 +341,7 @@ namespace CfgLayout
     // Now, and after each change (the library has written the file by the time it tells)
     inline void Install()
     {
-        Tidy();
+        Tidy(true);
         const AsiSettingsApi* api = FixSettings().Api();
         if (!api || !api->Subscribe)
             return;

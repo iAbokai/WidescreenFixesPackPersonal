@@ -98,8 +98,8 @@ public:
             vertices = *reinterpret_cast<SkyVertex**>(render + 0x19);
             indices = *reinterpret_cast<uint16_t**>(render + 0x31);
 
-            smoothSky = FixSettings().Bool("GRAPHICS.SmoothSky");
-            OnSettingChange("GRAPHICS.SmoothSky", []() { smoothSky = FixSettings().Bool("GRAPHICS.SmoothSky"); });
+            smoothSky = FixSettings().Bool("MAIN.SmoothSky");
+            OnSettingChange("MAIN.SmoothSky", []() { smoothSky = FixSettings().Bool("MAIN.SmoothSky"); });
 
             WFP::onBeforeReset() += []()
             {

@@ -29,7 +29,7 @@ static void __cdecl SetupBackBufferVertex()
 injector::hook_back<void(__cdecl*)(float)> hbSpeedFX;
 static void __cdecl SpeedFX(float speed)
 {
-    static auto& bDisableSpeedBlur = FixSettings().Int("GRAPHICS.DisableSpeedBlur");
+    static auto& bDisableSpeedBlur = FixSettings().Int("MAIN.DisableSpeedBlur");
     if (!bDisableSpeedBlur)
         hbSpeedFX.fun(speed);
 }
@@ -83,7 +83,7 @@ public:
     {
         WFP::onInitEvent() += WFP_HERE | []()
         {
-            pAntiAliasing = &FixSettings().Int("GRAPHICS.AntiAliasing");
+            pAntiAliasing = &FixSettings().Int("MAIN.AntiAliasing");
             // SMAA is the Anti-Aliasing setting's SMAA choice, switched in the game's menu
             CPostFX::bSmaaEnabled = *pAntiAliasing == 1;
             // SMAA made the whole picture more contrasty: its sRGB conversions off

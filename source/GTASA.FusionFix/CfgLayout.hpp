@@ -42,7 +42,7 @@ namespace CfgLayout
         { "MAIN.ProportionalWeaponIcon", "Weapon icon always keeps its shape" },
         { "MAIN.KeepMoneyAndWantedInPlace", "Money and stars stay put when max health grows" },
         { "MAIN.CompactHealthBar", "Health bar never gets longer than at the start" },
-        { "MAIN.ExtraHealthColor", "Health over 100 in a second color (needs CompactHealthBar)" },
+        { "MAIN.ExtraHealthColor", "Color health over 100 (needs CompactHealthBar)" },
         { "MAIN.ExtraHealthColorRGB", "That second color", "#RRGGBB" },
 
         { "", "Cutscenes and videos" },
@@ -55,37 +55,40 @@ namespace CfgLayout
         { "MAIN.MenuAspectRatioConstraint", "Menu shape", "Auto, or e.g. 16:9" },
         { "MAIN.FPSLimit", "Frame rate limit", "fps, 0=Off" },
         { "MAIN.FPSLimitMenus", "Menu frame limit", "fps, 0=Off, -1=same as the game" },
-        { "MISC.FullscreenMap", "Pause menu map fills the screen" },
+        { "MAIN.FullscreenMap", "Pause menu map fills the screen" },
 
         { "", "Camera" },
         { "MAIN.FOVFactor", "Field of view, 1.0 = original" },
-        { "MISC.VCSCamShake", "Camera shakes at speed, like Vice City Stories" },
-        { "MISC.VCSCamShakeMinSpeed", "Speed where the shake starts" },
-        { "MISC.VCSCamShakeIntensity", "Shake strength" },
-        { "MISC.DisableWhiteCrosshairDot", "Hide the white dot of the crosshair" },
+        { "MAIN.VCSCamShake", "Camera shakes at speed, like Vice City Stories" },
+        { "MAIN.VCSCamShakeMinSpeed", "Speed where the shake starts" },
+        { "MAIN.VCSCamShakeIntensity", "Shake strength" },
+        { "MAIN.DisableWhiteCrosshairDot", "Hide the white dot of the crosshair" },
 
         { "", "Graphics" },
-        { "GRAPHICS.AntiAliasing", "Smoothing, MSAA is in the game's menu" },
-        { "GRAPHICS.SmoothSky", "Sky without color bands" },
-        { "GRAPHICS.DisableSpeedBlur", "No motion blur in fast vehicles" },
-        { "GRAPHICS.TransparentMenu", "Blurred game behind the pause menu" },
-        { "MISC.ReplaceTextShadowWithOutline", "Text outline" },
+        { "MAIN.AntiAliasing", "Smoothing, MSAA is in the game's menu" },
+        { "MAIN.SmoothSky", "Sky without color bands" },
+        { "MAIN.DisableSpeedBlur", "No motion blur in fast vehicles" },
+        { "MAIN.TransparentMenu", "Blurred game behind the pause menu" },
+        { "MAIN.ReplaceTextShadowWithOutline", "Text outline" },
 
         { "", "Game" },
         { "MAIN.LockRadioStation", "Vehicles keep your last radio station" },
         { "MAIN.CheckForUpdates", "Ask fusionfix.io for a newer version at start" },
 
         { "", "Compatibility (change only if something doesn't work)" },
-        { "GRAPHICS.HideAABug", "Hide MSAA edge lines" },
-        { "MAIN.TextLanguage", "Language of this mod's menu texts", "auto, en, fr, de, it, es" },
+        { "MAIN.HideAABug", "Hide edge lines" },
+        { "MAIN.TextLanguage", "Menu text language", "auto, en, fr, de, it, es" },
         { "MAIN.PluginsMenu", "Plugins entry in the Options menu" },
         { "MAIN.FOVMenu", "Field of View row in Display Setup" },
         { "MAIN.CutsceneBordersMenu", "Cutscene Borders row in Display Setup" },
     };
 
-    constexpr size_t Width = 96; // the longest line
+    constexpr size_t Width = 100; // the longest line
     // A line of the header the library writes: only a file with it is laid out again
     constexpr std::string_view LibraryHeader = "; Change the settings here or in FusionFixHub;";
+    // A line of the header of the layout before this one (with [MISC] and [GRAPHICS] sections): laid out again too
+    constexpr std::string_view OldHeader = "(restart) = takes effect the next time the game starts.";
+    constexpr size_t ValueWidth = 11; // the widest value the column makes room for: "#RRGGBBAA"
 
     // What a setting accepts, from its description
     inline std::string Values(const asi_settings::Setting& s, const asi_settings::Texts& english)
@@ -195,7 +198,7 @@ namespace CfgLayout
         }
 
         std::string out = "; GTA San Andreas Fusion Fix settings. Switches: 0 = off, 1 = on.\r\n"
-                          "; [x] = default. (restart) = takes effect the next time the game starts.\r\n";
+                          "; [x] = default. (restart) = applies the next time the game starts.\r\n";
         // Entries before the first section stay there
         for (const auto& section : file.sections)
         {
@@ -212,19 +215,32 @@ namespace CfgLayout
             if (!asi_settings::text::IEquals(name, section))
             {
                 section = name;
-                out += "[" + section + "]\r\n";
+                out += "\r\n[" + section + "]\r\n";
             }
         };
+        // One column for the comments of the whole file
+        size_t keyWidth = 0, valueWidth = 0;
+        for (const auto& block : blocks)
+        {
+            for (const auto& row : block.rows)
+            {
+                keyWidth = std::max(keyWidth, row.key.size());
+                valueWidth = std::max(valueWidth, std::min(row.value.size(), ValueWidth));
+            }
+        }
+        // All settings are in one section, whose line goes above the first topic
+        for (const auto& block : blocks)
+        {
+            if (!block.rows.empty())
+            {
+                enter(block.rows.front().section);
+                break;
+            }
+        }
         for (const auto& block : blocks)
         {
             if (block.rows.empty())
                 continue;
-            size_t keyWidth = 0, valueWidth = 0;
-            for (const auto& row : block.rows)
-            {
-                keyWidth = std::max(keyWidth, row.key.size());
-                valueWidth = std::max(valueWidth, std::min<size_t>(row.value.size(), 6));
-            }
             out += Title(block.title);
             for (const auto& row : block.rows)
             {
@@ -290,7 +306,7 @@ namespace CfgLayout
             };
             const std::string content = read();
             // (a place the user can't write to is left to the library, which writes its fallback instead)
-            if (content.find(LibraryHeader) == std::string::npos || !asi_settings::UserCanWrite(path))
+            if ((content.find(LibraryHeader) == std::string::npos && content.find(OldHeader) == std::string::npos) || !asi_settings::UserCanWrite(path))
                 return;
             asi_settings::Texts english = settings.GetTexts();
             english.Select("en");

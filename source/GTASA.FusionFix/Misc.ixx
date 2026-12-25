@@ -18,9 +18,9 @@ import Draw;
 injector::hook_back<void(__fastcall*)(CCamera*, void*, bool, bool)> hbCalculateDerivedValues;
 void __fastcall CalculateDerivedValues(CCamera* camera, void* edx, bool bForMirror, bool bOriented)
 {
-    static auto& bVCSCamShake = FixSettings().Int("MISC.VCSCamShake");
-    static auto& nVCSCamShakeMinSpeed = FixSettings().Int("MISC.VCSCamShakeMinSpeed");
-    static auto& nVCSCamShakeIntensity = FixSettings().Int("MISC.VCSCamShakeIntensity");
+    static auto& bVCSCamShake = FixSettings().Int("MAIN.VCSCamShake");
+    static auto& nVCSCamShakeMinSpeed = FixSettings().Int("MAIN.VCSCamShakeMinSpeed");
+    static auto& nVCSCamShakeIntensity = FixSettings().Int("MAIN.VCSCamShakeIntensity");
     // The settings are in km/h and percent; a speed of 1.0 is 180 km/h
     if (bVCSCamShake)
         CCamera::UpdatePlayerVehicleSpeedBlur(camera, nVCSCamShakeMinSpeed / 180.0f, nVCSCamShakeIntensity / 100.0f);
@@ -120,7 +120,7 @@ void __cdecl PrintString(float x, float y, char* text)
 static void InstallVCSCamShake()
 {
     static bool installed = false;
-    if (installed || !FixSettings().Int("MISC.VCSCamShake"))
+    if (installed || !FixSettings().Int("MAIN.VCSCamShake"))
         return;
     installed = true;
     auto pattern = hook::pattern("E8 ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? 8B 96 ? ? ? ? 89 8E ? ? ? ? 8B CE 89 86");
@@ -136,9 +136,9 @@ public:
         {
             // The edge lines and the camera shake apply while the game runs, the others after a restart
             auto& settings = FixSettings();
-            auto bDisableWhiteCrosshairDot = settings.Bool("MISC.DisableWhiteCrosshairDot");
-            static auto& nHideAABug = settings.Int("GRAPHICS.HideAABug");
-            ReplaceTextShadowWithOutline = settings.Int("MISC.ReplaceTextShadowWithOutline");
+            auto bDisableWhiteCrosshairDot = settings.Bool("MAIN.DisableWhiteCrosshairDot");
+            static auto& nHideAABug = settings.Int("MAIN.HideAABug");
+            ReplaceTextShadowWithOutline = settings.Int("MAIN.ReplaceTextShadowWithOutline");
 
             auto pattern = hook::pattern("E8 ? ? ? ? 8A 0D ? ? ? ? 83 C4 14");
             CFont::PrintString = (decltype(CFont::PrintString))injector::GetBranchDestination(pattern.get_first()).as_int();
@@ -304,7 +304,7 @@ public:
 
             // The camera shake's hook is installed the first time it's turned on
             InstallVCSCamShake();
-            OnSettingChange("MISC.VCSCamShake", []() { InstallVCSCamShake(); });
+            OnSettingChange("MAIN.VCSCamShake", []() { InstallVCSCamShake(); });
         };
     }
 } Misc;

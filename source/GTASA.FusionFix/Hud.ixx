@@ -1167,7 +1167,7 @@ public:
             ScriptCommandHooks[21] = safetyhook::create_inline(0x470A90, ProcessScriptCommand<21>);
             ScriptCommandHooks[22] = safetyhook::create_inline(0x474900, ProcessScriptCommand<22>);
             ScriptCommandHooks[23] = safetyhook::create_inline(0x4762D0, ProcessScriptCommand<23>);
-            bScriptShadowToOutline = FixSettings().Int("MISC.ReplaceTextShadowWithOutline") != 0;
+            bScriptShadowToOutline = FixSettings().Int("MAIN.ReplaceTextShadowWithOutline") != 0;
             GetStringWidth = reinterpret_cast<decltype(GetStringWidth)>(0x71A0E0);
             hbGetScriptLetterSize.fun = injector::MakeCALL(0x71A1DF, GetScriptLetterSize, true).get();
             ScriptTextDictionary = injector::ReadMemory<void*>(0x58C1AE + 1, true);

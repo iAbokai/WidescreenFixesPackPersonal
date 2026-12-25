@@ -138,12 +138,12 @@ public:
             if (Coop::MenuReplaced())
                 return;
 
-            bFullscreenMap = FixSettings().Bool("MISC.FullscreenMap");
+            bFullscreenMap = FixSettings().Bool("MAIN.FullscreenMap");
             for (size_t i = 0; i < std::size(mapFrameCalls); ++i)
                 std::memcpy(mapFrameOriginal[i].data(), reinterpret_cast<const void*>(mapFrameCalls[i]), 5);
-            OnSettingChange("MISC.FullscreenMap", []()
+            OnSettingChange("MAIN.FullscreenMap", []()
             {
-                bFullscreenMap = FixSettings().Bool("MISC.FullscreenMap");
+                bFullscreenMap = FixSettings().Bool("MAIN.FullscreenMap");
                 UpdateMapFrame();
                 UpdateMapCanvas();
             });

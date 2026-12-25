@@ -453,7 +453,8 @@
       ]
     },
     {
-      "id": "MISC.FullscreenMap",
+      "id": "MAIN.FullscreenMap",
+      "aliases": ["MISC.FullscreenMap"],
       "type": "bool",
       "default": 1,
       "label": "@fullscreenmap",
@@ -599,7 +600,8 @@
       ]
     },
     {
-      "id": "MISC.VCSCamShake",
+      "id": "MAIN.VCSCamShake",
+      "aliases": ["MISC.VCSCamShake"],
       "type": "bool",
       "default": 0,
       "label": "@vcscamshake",
@@ -612,7 +614,8 @@
       }
     },
     {
-      "id": "MISC.VCSCamShakeMinSpeed",
+      "id": "MAIN.VCSCamShakeMinSpeed",
+      "aliases": ["MISC.VCSCamShakeMinSpeed"],
       "type": "int",
       "default": 117,
       "min": 30,
@@ -626,12 +629,13 @@
         "slider"
       ],
       "visibleIf": {
-        "setting": "MISC.VCSCamShake",
+        "setting": "MAIN.VCSCamShake",
         "equals": true
       }
     },
     {
-      "id": "MISC.VCSCamShakeIntensity",
+      "id": "MAIN.VCSCamShakeIntensity",
+      "aliases": ["MISC.VCSCamShakeIntensity"],
       "type": "int",
       "default": 100,
       "min": 10,
@@ -645,12 +649,13 @@
         "slider"
       ],
       "visibleIf": {
-        "setting": "MISC.VCSCamShake",
+        "setting": "MAIN.VCSCamShake",
         "equals": true
       }
     },
     {
-      "id": "MISC.DisableWhiteCrosshairDot",
+      "id": "MAIN.DisableWhiteCrosshairDot",
+      "aliases": ["MISC.DisableWhiteCrosshairDot"],
       "type": "bool",
       "default": 0,
       "label": "@crosshairdot",
@@ -690,7 +695,8 @@
       }
     },
     {
-      "id": "GRAPHICS.AntiAliasing",
+      "id": "MAIN.AntiAliasing",
+      "aliases": ["GRAPHICS.AntiAliasing"],
       "type": "choice",
       "default": 1,
       "choices": [
@@ -718,7 +724,8 @@
       }
     },
     {
-      "id": "GRAPHICS.DisableSpeedBlur",
+      "id": "MAIN.DisableSpeedBlur",
+      "aliases": ["GRAPHICS.DisableSpeedBlur"],
       "type": "bool",
       "default": 0,
       "label": "@speedblur",
@@ -732,7 +739,8 @@
       }
     },
     {
-      "id": "GRAPHICS.SmoothSky",
+      "id": "MAIN.SmoothSky",
+      "aliases": ["GRAPHICS.SmoothSky"],
       "type": "bool",
       "default": 1,
       "label": "@smoothsky",
@@ -745,7 +753,8 @@
       }
     },
     {
-      "id": "GRAPHICS.TransparentMenu",
+      "id": "MAIN.TransparentMenu",
+      "aliases": ["GRAPHICS.TransparentMenu"],
       "type": "bool",
       "default": 0,
       "label": "@transparentmenu",
@@ -759,7 +768,8 @@
       }
     },
     {
-      "id": "MISC.ReplaceTextShadowWithOutline",
+      "id": "MAIN.ReplaceTextShadowWithOutline",
+      "aliases": ["MISC.ReplaceTextShadowWithOutline"],
       "type": "choice",
       "default": 2,
       "choices": [
@@ -825,7 +835,8 @@
       }
     },
     {
-      "id": "GRAPHICS.HideAABug",
+      "id": "MAIN.HideAABug",
+      "aliases": ["GRAPHICS.HideAABug"],
       "type": "choice",
       "default": 2,
       "choices": [

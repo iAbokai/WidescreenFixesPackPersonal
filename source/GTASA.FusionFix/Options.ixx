@@ -334,7 +334,7 @@ namespace
         auto hidden = JoinedHidden();
         hidden.insert(std::begin(NativeRows), std::end(NativeRows));
         if (MaxMultiSampling)
-            hidden.insert("GRAPHICS.AntiAliasing");
+            hidden.insert("MAIN.AntiAliasing");
         ModelLanguage = LanguageTag();
         Model.OpenPlugins(self, ModelLanguage, PageRows, hidden, true);
     }
@@ -496,7 +496,7 @@ namespace
     // Off or SMAA was chosen on the Anti Aliasing row and is not applied yet
     bool AntiAliasingPending()
     {
-        return PendingSmaa != (FixSettings().Int("GRAPHICS.AntiAliasing") == 1);
+        return PendingSmaa != (FixSettings().Int("MAIN.AntiAliasing") == 1);
     }
 
     // The game's Anti Aliasing row is its MSAA level (1: off, else the number of samples), chosen with left and right
@@ -512,7 +512,7 @@ namespace
         if (!dir)
         {
             PendingSmaa = PendingSmaa && pref <= 1;
-            FixSettings().Set("GRAPHICS.AntiAliasing", std::string(PendingSmaa ? "1" : "0"));
+            FixSettings().Set("MAIN.AntiAliasing", std::string(PendingSmaa ? "1" : "0"));
             return false;
         }
 
@@ -967,7 +967,7 @@ namespace
         reinterpret_cast<void(__fastcall*)(uint8_t*, void*, int8_t)>(SetDefaultsPrevious)(manager, edx, screen);
         auto ids = JoinedIds(screen);
         if (screen == ScreenAdvanced && bReady && MaxMultiSampling)
-            ids.insert("GRAPHICS.AntiAliasing");
+            ids.insert("MAIN.AntiAliasing");
         if (screen == ScreenDisplay || screen == ScreenAdvanced)
         {
             RWGTAMenu::RestoreDefaults(FixSettings(), { "MAIN.FPSLimit" });
@@ -1053,7 +1053,7 @@ export namespace FixOptions
         // the same moment, back to what the setting says, with the same notice
         if (bReady && MaxMultiSampling && State == Mode::None && manager && !AntiAliasingSelected(manager) && AntiAliasingPending())
         {
-            PendingSmaa = FixSettings().Int("GRAPHICS.AntiAliasing") == 1;
+            PendingSmaa = FixSettings().Int("MAIN.AntiAliasing") == 1;
             const int screen = Screen(manager);
             if (screen == ScreenDisplay || screen == ScreenAdvanced)
             {
@@ -1180,8 +1180,8 @@ public:
                 MaxMultiSampling = reinterpret_cast<decltype(MaxMultiSampling)>(multisampling.get_first());
             // The choice shown follows the setting until the row is changed in the menu (and again when the setting is
             // changed by a preset or an editor)
-            PendingSmaa = FixSettings().Int("GRAPHICS.AntiAliasing") == 1;
-            OnSettingChange("GRAPHICS.AntiAliasing", []() { PendingSmaa = FixSettings().Int("GRAPHICS.AntiAliasing") == 1; });
+            PendingSmaa = FixSettings().Int("MAIN.AntiAliasing") == 1;
+            OnSettingChange("MAIN.AntiAliasing", []() { PendingSmaa = FixSettings().Int("MAIN.AntiAliasing") == 1; });
 
             RowTextPrevious = injector::MakeCALL(rowText.get_first(1), AnsweredText<RowTextPrevious>, true).get();
             TitleTextPrevious = injector::MakeCALL(titleText.get_first(12), AnsweredText<TitleTextPrevious>, true).get();

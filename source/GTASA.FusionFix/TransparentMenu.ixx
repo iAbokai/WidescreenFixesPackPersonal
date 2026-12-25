@@ -35,7 +35,7 @@ public:
     {
         WFP::onGameInitEvent() += WFP_HERE | []()
         {
-            static int bTransparentMenu = FixSettings().Int("GRAPHICS.TransparentMenu");
+            static int bTransparentMenu = FixSettings().Int("MAIN.TransparentMenu");
 
             if (bTransparentMenu <= 0)
                 return;

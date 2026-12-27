@@ -1,6 +1,7 @@
 module;
 
 #include <stdafx.h>
+#include <intrin.h>
 #include "common.h"
 
 export module Sprite;
@@ -8,6 +9,7 @@ export module Sprite;
 import Draw;
 import Camera;
 import Skeleton;
+import Coop;
 
 // With GTASA.FusionFix.trace: the size the game gave and the one the fix puts, for the first sprites of near and of far
 // things (the sun and the moon are far) at each screen size (at most six sizes, so a mod that alternates between two
@@ -38,17 +40,66 @@ static void TraceSprite(const RwV3d* out, float gameW, float gameH, float w, flo
     TraceLine(line);
 }
 
+// With GTASA.FusionFix.trace: each file that asks for the size of something near (not the sun or the moon), with one
+// screen and with two, and what it got the first time
+static void TraceCaller(const void* caller, const RwV3d* out, float gameW, float gameH, float w, float h)
+{
+    static struct { HMODULE module; bool split; } seen[16] = {};
+    static size_t count = 0;
+    if (out->z > 300.0f || count == std::size(seen))
+        return;
+    HMODULE module = nullptr;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(caller), &module);
+    const bool split = Coop::SplitScreen();
+    for (size_t i = 0; i < count; ++i)
+        if (seen[i].module == module && seen[i].split == split)
+            return;
+    seen[count++] = { module, split };
+    char path[MAX_PATH] = {};
+    const char* name = "?";
+    if (module && GetModuleFileNameA(module, path, sizeof(path) - 1))
+        name = strrchr(path, '\\') ? strrchr(path, '\\') + 1 : path;
+    char line[MAX_PATH + 200];
+    snprintf(line, sizeof(line), "size asked by %s (%s, screen %dx%d): depth %.1f, got %.1f x %.1f, gave %.1f x %.1f\r\n",
+        name, split ? "split screen" : "one screen", RsGlobal->width, RsGlobal->height, out->z, gameW, gameH, w, h);
+    TraceLine(line);
+}
+
+// Is the size asked for by CLEO+, for a script (CONVERT_3D_TO_SCREEN_2D)? It hands the script the width as a share of
+// the screen's width and the height as a share of its height, two numbers that are equal in the game for something as wide
+// as it is tall. (The one answer kept is for the next sprite of the same loop, which asks from the same place.)
+static bool IsForScript(const void* caller)
+{
+    static const void* last = nullptr;
+    static bool answer = false;
+    if (caller != last)
+    {
+        HMODULE module = nullptr;
+        answer = GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(caller), &module)
+            && (module == GetModuleHandleA("CLEO+.cleo") || module == GetModuleHandleA("CLEOPlus.cleo"));
+        last = caller;
+    }
+    return answer;
+}
+
 // The game's own function still does the projection and the near/far visibility test, so anything another mod
 // put on it (split screen, a sun or cloud replacement) keeps working. Only the size of the sprite is ours.
-static void ScaleSprite(const RwV3d* out, float* outw, float* outh)
+static void ScaleSprite(const void* caller, const RwV3d* out, float* outw, float* outh)
 {
     const float gameW = *outw, gameH = *outh;
     const float recip = 1.0f / out->z;
     const float fovScale = 70.0f / CDraw::GetFOV() * CDraw::GetSpriteScale();
     *outw = CDraw::ms_bFixSprites ? (fovScale * recip * SCREEN_HEIGHT) : (fovScale * SCREEN_SCALE_AR(recip) * SCREEN_WIDTH);
     *outh = fovScale * recip * SCREEN_HEIGHT;
+    // New 2 Player Deluxe sizes the icons above the players' heads that way, and they came out narrow: a script keeps
+    // the game's proportion
+    if (Coop::N2PDLoaded() && IsForScript(caller))
+        *outw = *outh * (SCREEN_WIDTH / SCREEN_HEIGHT);
     if (TraceEnabled())
+    {
         TraceSprite(out, gameW, gameH, *outw, *outh);
+        TraceCaller(caller, out, gameW, gameH, *outw, *outh);
+    }
 }
 
 // The projection can be reached by more than one way when another mod wraps it (see CallRoutes): each one has its hook,
@@ -61,7 +112,7 @@ bool __cdecl CalcScreenCoors6(const RwV3d* in, RwV3d* out, float* w, float* h, c
 {
     if (!shCalcScreenCoors6[Route].unsafe_ccall<bool>(in, out, w, h, checkMaxVisible, checkMinVisible))
         return false;
-    ScaleSprite(out, w, h);
+    ScaleSprite(_ReturnAddress(), out, w, h);
     return true;
 }
 
@@ -73,7 +124,7 @@ bool __cdecl CalcScreenCoors4(const CVector* point, CVector* outPoint, float* w,
     auto out = reinterpret_cast<RwV3d*>(outPoint);
     if (!shCalcScreenCoors4[Route].unsafe_ccall<bool>(in, out, w, h))
         return false;
-    ScaleSprite(out, w, h);
+    ScaleSprite(_ReturnAddress(), out, w, h);
     return true;
 }
 

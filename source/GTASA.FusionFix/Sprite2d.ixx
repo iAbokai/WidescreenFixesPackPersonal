@@ -3,6 +3,8 @@ module;
 #include <stdafx.h>
 #include "common.h"
 #include "callargs.h"
+#include <cmath>
+#include <optional>
 
 export module Sprite2d;
 
@@ -244,6 +246,32 @@ void RenderBorderBars()
     g_drawingBars = false;
 }
 
+// The equal borders of wide screens (CalculateCutsceneLetterbox), if the screen and the borders setting call for them
+static std::optional<CutsceneLetterbox> GetEqualBordersLayout()
+{
+    const auto pref = FrontendMenuManager->m_bWidescreenOn;
+    if (pref != CutsceneBordersMode::Letterbox && pref != CutsceneBordersMode::Both)
+        return std::nullopt;
+
+    const float screenAspect = SCREEN_WIDTH / SCREEN_HEIGHT;
+    if (screenAspect > DEFAULT_ASPECT_RATIO / VANILLA_WINDOW_FRACTION) // pillarbox screens have no top and bottom borders
+        return std::nullopt;
+
+    const CutsceneLetterbox bars = CalculateCutsceneLetterbox(screenAspect);
+    if (bars.lift <= 0.0f)
+        return std::nullopt;
+    return bars;
+}
+
+// The same while a cutscene or scripted shot is showing them: long subtitles keep above the bottom border and the help
+// box below the top one
+export std::optional<CutsceneLetterbox> GetEqualCutsceneBorders()
+{
+    if (!TheCamera->m_bWideScreenOn)
+        return std::nullopt;
+    return GetEqualBordersLayout();
+}
+
 static inline int8_t GetTopCutsceneBorderHeightForHelpText()
 {
     auto pref = FrontendMenuManager->m_bWidescreenOn;
@@ -259,6 +287,11 @@ static inline int8_t GetTopCutsceneBorderHeightForHelpText()
     float topBorder = s_topBar * s_bordersMult;
     if (topBorder <= 0.0f)
         return 0;
+
+    // The game adds 0.6 of this value, in 448ths of the screen's height, to the help box's position. With the deeper
+    // top border of the equal layout, hand it what puts the box as far below the border as it is below the screen's top
+    if (GetEqualCutsceneBorders())
+        topBorder *= 448.0f / (0.6f * SCREEN_HEIGHT);
 
     int offset = (int)(topBorder + 0.5f);
     if (offset > 127)
@@ -548,11 +581,9 @@ void __fastcall DrawBordersForWideScreen(CCamera* camera, void* edx)
         {
             // Letterbox
             s_hasLetterbox = true;
-            float contentFractionTarget = screenAspect / contentAspect;
-            float contentFraction = contentFractionTarget / s_cameraZoom;
-            float windowCenter = 0.5f - 0.75f * VANILLA_CENTER_FUDGE_Y * screenAspect / (480.0f * s_cameraZoom);
-            s_topBar = std::max(windowCenter - contentFraction * 0.5f, 0.0f) * SCREEN_HEIGHT;
-            s_bottomBar = std::max(1.0f - windowCenter - contentFraction * 0.5f, 0.0f) * SCREEN_HEIGHT;
+            const CutsceneLetterbox bars = CalculateCutsceneLetterbox(screenAspect);
+            s_topBar = bars.top * SCREEN_HEIGHT;
+            s_bottomBar = bars.bottom * SCREEN_HEIGHT;
         }
 
         if (camera->m_nBlurType == eMotionBlurType::NONE || camera->m_nBlurType == eMotionBlurType::LIGHT_SCENE)
@@ -699,6 +730,28 @@ public:
 
                 pattern = hook::pattern("E8 ? ? ? ? 56 6A ? E8 ? ? ? ? 83 C4 ? 85 C0");
                 shDrawBordersForWideScreen = safetyhook::create_inline(injector::GetBranchDestination(pattern.get_first()).as_int(), DrawBordersForWideScreen);
+
+                // Tilt the cutscene camera for the equal borders of wide screens, so the same picture stays between them.
+                // CCamera::Process has just set the frame's field of view; the view matrix, the frustum and the
+                // renderer's camera are all made from the camera matrix next, so everything on screen follows.
+                pattern = hook::pattern("E8 ? ? ? ? 83 C4 04 6A 01 55 8B CE E8 ? ? ? ? 55 8B CE E8");
+                static auto TiltCutsceneCameraHook = safetyhook::create_mid(pattern.get_first(8), [](SafetyHookContext& regs)
+                {
+                    // In step with the borders, so that the picture slides with them as they come and go
+                    const float shown = g_noBorderAnim ? (TheCamera->m_bWideScreenOn ? 1.0f : 0.0f) : s_bordersMult;
+                    if (shown <= 0.0f)
+                        return;
+
+                    if (const auto bars = GetEqualBordersLayout())
+                    {
+                        CMatrix& matrix = *reinterpret_cast<CMatrix*>(regs.esi + 0x974); // CCamera::m_mCameraMatrix
+                        const float tangent = bars->lift * shown * 2.0f * SCREEN_VIEWWINDOW / SCREEN_ASPECT_RATIO;
+                        const float c = 1.0f / std::sqrt(1.0f + tangent * tangent), s = tangent * c;
+                        const CVector forward = matrix.GetForward(), up = matrix.GetUp();
+                        matrix.GetForward() = forward * c + up * s;
+                        matrix.GetUp() = up * c - forward * s;
+                    }
+                });
 
                 //CHud::DrawHelpText (help text is lower with widescreen borders, not needed)
                 pattern = hook::pattern("8A 0D ? ? ? ? 84 C9 75 ? B0");

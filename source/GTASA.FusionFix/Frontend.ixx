@@ -109,6 +109,9 @@ namespace Subtitles
             float lineHeight = 18.0f * *FontScaleY;
             float bottom = y + GetNumberLines(x, y, text) * lineHeight;
             float limit = SCREEN_HEIGHT - SCREEN_STRETCH_Y(6.0f);
+            // and above the bottom border of a cutscene on wide screens, where they don't sit inside it
+            if (const auto bars = GetEqualCutsceneBorders())
+                limit = std::min(limit, SCREEN_HEIGHT * (1.0f - bars->bottom) - SCREEN_STRETCH_Y(2.0f));
             if (bottom > limit)
                 y -= bottom - limit;
         }

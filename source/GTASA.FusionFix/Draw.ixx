@@ -66,6 +66,37 @@ export float CalculateCutsceneCameraZoom(float screenAspect)
             * (1.0f + MIN_TOP_BAR_BOTTOM_RATIO) / (1.0f - MIN_TOP_BAR_BOTTOM_RATIO));
 }
 
+// where a cutscene's subtitles start, above the screen's bottom edge (CHud::DrawSubtitles: 80 of 448)
+export inline constexpr float CUTSCENE_SUBTITLE_TOP = 80.0f / 448.0f;
+
+// The top and bottom borders of a cutscene, in fractions of the screen's height
+export struct CutsceneLetterbox
+{
+    float top;
+    float bottom;
+    float lift;   // how far down the screen the camera has to bring the picture to sit between them
+};
+
+// The game's picture sits above the screen's centre, which leaves a deeper bottom border for the subtitles. On screens
+// where the subtitles come to sit above that border instead of inside it, the two borders are made equal (together
+// they are as tall as before) and the camera is tilted so that the same picture stays between them.
+export CutsceneLetterbox CalculateCutsceneLetterbox(float screenAspect)
+{
+    const float contentAspect = DEFAULT_ASPECT_RATIO / VANILLA_WINDOW_FRACTION;
+    const float zoom = CalculateCutsceneCameraZoom(screenAspect);
+    const float contentFraction = screenAspect / contentAspect / zoom;
+    const float windowCenter = 0.5f - 0.75f * VANILLA_CENTER_FUDGE_Y * screenAspect / (480.0f * zoom);
+    const float top = std::max(windowCenter - contentFraction * 0.5f, 0.0f);
+    const float bottom = std::max(1.0f - windowCenter - contentFraction * 0.5f, 0.0f);
+
+    // squarer screens (4:3, 5:4): the subtitles are inside the bottom border, as the game has it
+    if (bottom >= CUTSCENE_SUBTITLE_TOP - 0.01f)
+        return { top, bottom, 0.0f };
+
+    const float bar = (top + bottom) * 0.5f;
+    return { bar, bar, bar - top };
+}
+
 static float GetConstraintOffset(const std::optional<float>& constraint, float autoOffset)
 {
     if (!constraint.has_value())
@@ -535,6 +566,18 @@ public:
             injector::MakeNOP(0x50AD79, 6, true);
             injector::WriteMemory<const void*>(0x50AD59 + 0x2, &fCameraWidth, true);
             injector::WriteMemory<const void*>(0x51498D + 0x2, &fCameraWidth, true);
+
+            // A game bug: a camera transition blends the field of view from the old camera to the new one, but past
+            // the first quarter of the move CCamera::Process writes the value the move started with over the blended
+            // one. The view held still until the camera arrived and then jumped (driving into a garage or a Pay 'n'
+            // Spray). mov ecx,[esi+110h] becomes mov ecx,[esp+58h], so the store that follows keeps the blended value;
+            // the first quarter jumps past this instruction and is unchanged.
+            pattern = hook::pattern("8B 8E 10 01 00 00 89 4C 24 58 D9 44 24 30");
+            if (!pattern.empty())
+            {
+                uint8_t keepBlendedFOV[] = { 0x8B, 0x4C, 0x24, 0x58, 0x90, 0x90 };
+                injector::WriteMemoryRaw(pattern.get_first(), keepBlendedFOV, sizeof(keepBlendedFOV), true);
+            }
         };
     }
 } Camera;

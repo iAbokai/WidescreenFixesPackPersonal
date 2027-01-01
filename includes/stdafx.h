@@ -1186,8 +1186,14 @@ public:
 
     static inline void ReportFailure(const Origin& origin, const char* what) noexcept
     {
+        // The file's name only: the compiler records the whole path, with the folders of whoever built the plugin
+        const char* file = origin.file ? origin.file : "(unnamed handler)";
+        for (const char* p = file; *p; ++p)
+            if (*p == '\\' || *p == '/')
+                file = p + 1;
+
         char line[512];
-        snprintf(line, sizeof(line), "%s:%u  %s\r\n", origin.file ? origin.file : "(unnamed handler)", origin.line, what ? what : "");
+        snprintf(line, sizeof(line), "%s:%u  %s\r\n", file, origin.line, what ? what : "");
         AppendLog(line);
     }
 

@@ -49,6 +49,7 @@ namespace CfgLayout
         { "", "Cutscenes and videos" },
         { "MAIN.CutsceneBorders", "Black bars" },
         { "MAIN.AnimatedCutsceneBorders", "Black bars slide in and out" },
+        { "MAIN.AnimatedCutsceneReframing", "The picture moves smoothly along with the bars; off: at once" },
         { "MAIN.FMVWidescreenMode", "Videos" },
         { "MAIN.SkipIntro", "Skip the logo videos" },
 

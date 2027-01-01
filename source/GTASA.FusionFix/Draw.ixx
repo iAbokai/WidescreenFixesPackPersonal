@@ -2,6 +2,7 @@ module;
 
 #include <stdafx.h>
 #include <algorithm>
+#include <cmath>
 #include <initializer_list>
 #include <vector>
 #include "common.h"
@@ -37,6 +38,11 @@ export float fMenuAspectRatio = 0.0f;
 export float g_cutsceneCameraZoom = 1.0f;
 export float fWidescreenHudOffset43 = 0.0f;
 
+// Set by Sprite2d, which has the settings and the borders' state: whether the top and bottom cutscene borders are
+// switched on, and what to do once the camera has set the frame's field of view
+export bool (*g_letterboxOn)() = nullptr;
+export void (*g_onCameraFOV)() = nullptr;
+
 // vanilla 4:3 cutscene window geometry (22px top / 14px bottom border insets)
 export inline constexpr float VANILLA_WINDOW_FRACTION = 0.7f + 8.0f / 480.0f;
 // vanilla content window sits this many px above the screen center at 4:3
@@ -44,57 +50,73 @@ export inline constexpr float VANILLA_CENTER_FUDGE_Y = 18.0f;
 // minimum visible top border (fraction of the bottom border height) in letterbox mode
 export inline constexpr float MIN_TOP_BAR_BOTTOM_RATIO = 0.2f;
 
-// The zoom that fits a widescreen cutscene's (or scripted camera's) field of view to the screen. It follows from the
-// screen's aspect ratio alone, and the cutscene borders (Sprite2d) are laid out from the same numbers. The camera
-// asks for it as it sets the field of view: the border drawing runs after the scene is rendered, so reading what it
-// left from the previous frame gave the first frame with the borders switched on (a mission's camera shot, say) the
-// wrong zoom, and the picture jumped when the right one arrived a frame later.
-export float CalculateCutsceneCameraZoom(float screenAspect)
+// where a cutscene's subtitles start, above the screen's bottom edge (CHud::DrawSubtitles: 80 of 448)
+export inline constexpr float CUTSCENE_SUBTITLE_TOP = 80.0f / 448.0f;
+
+// The game's own 4:3 picture (CCamera::GetScreenRect): 30% of the screen's height goes to the borders, and the picture
+// is moved up, which takes 22/448 off the top border and adds 14/448 to the bottom one
+constexpr float GAME_TOP_BORDER = 0.15f - 22.0f / 448.0f;
+constexpr float GAME_BOTTOM_BORDER = 0.15f + 14.0f / 448.0f;
+constexpr float GAME_PICTURE_HEIGHT = 1.0f - GAME_TOP_BORDER - GAME_BOTTOM_BORDER;
+constexpr float GAME_PICTURE_ASPECT = DEFAULT_ASPECT_RATIO / GAME_PICTURE_HEIGHT; // 1.86
+
+// The middle of that picture is above the camera's axis: by this much, per unit of the tangent of half the camera's
+// horizontal field of view
+export inline constexpr float GAME_PICTURE_CENTER =
+    (0.5f - GAME_TOP_BORDER - GAME_PICTURE_HEIGHT * 0.5f) * 2.0f / DEFAULT_ASPECT_RATIO;
+
+// The picture between the film borders has the shape of Red Dead Redemption 2's cinematics
+export inline constexpr float FILM_ASPECT_RATIO = 2.35f;
+
+// A cutscene's (or scripted shot's) layout on a screen
+export struct CutsceneLayout
 {
+    float zoom = 1.0f;                  // of the camera's view (tan-space), 1 = the game's horizontal field of view
+    float top = 0.0f, bottom = 0.0f;    // borders, in fractions of the screen's height
+    float side = 0.0f;                  // each side border, in fractions of the screen's width
+    bool film = false;                  // the film borders, with the game's picture framed in the screen's middle
+};
+
+// It follows from the screen's aspect ratio and the borders setting alone, and both the camera and the border drawing
+// (Sprite2d) take it from here. The camera asks for it as it sets the field of view: the border drawing runs after the
+// scene is rendered, so reading what it left from the previous frame gave the first frame with the borders switched on
+// (a mission's camera shot, say) the wrong zoom, and the picture jumped when the right one arrived a frame later.
+export CutsceneLayout CalculateCutsceneLayout(float screenAspect)
+{
+    CutsceneLayout layout;
     const float contentAspect = DEFAULT_ASPECT_RATIO / VANILLA_WINDOW_FRACTION;
 
     if (screenAspect > contentAspect)
     {
         // Pillarbox
-        return VANILLA_WINDOW_FRACTION * screenAspect / DEFAULT_ASPECT_RATIO;
+        layout.zoom = VANILLA_WINDOW_FRACTION * screenAspect / DEFAULT_ASPECT_RATIO;
+        layout.side = (1.0f - contentAspect / screenAspect) * 0.5f;
+    }
+    else
+    {
+        // Letterbox
+        const float contentFractionTarget = screenAspect / contentAspect;
+        layout.zoom = std::max(1.0f,
+            contentFractionTarget + 1.5f * VANILLA_CENTER_FUDGE_Y * screenAspect / 480.0f
+                * (1.0f + MIN_TOP_BAR_BOTTOM_RATIO) / (1.0f - MIN_TOP_BAR_BOTTOM_RATIO));
+        const float contentFraction = screenAspect / contentAspect / layout.zoom;
+        const float windowCenter = 0.5f - 0.75f * VANILLA_CENTER_FUDGE_Y * screenAspect / (480.0f * layout.zoom);
+        layout.top = std::max(windowCenter - contentFraction * 0.5f, 0.0f);
+        layout.bottom = std::max(1.0f - windowCenter - contentFraction * 0.5f, 0.0f);
     }
 
-    // Letterbox
-    const float contentFractionTarget = screenAspect / contentAspect;
-    return std::max(1.0f,
-        contentFractionTarget + 1.5f * VANILLA_CENTER_FUDGE_Y * screenAspect / 480.0f
-            * (1.0f + MIN_TOP_BAR_BOTTOM_RATIO) / (1.0f - MIN_TOP_BAR_BOTTOM_RATIO));
-}
-
-// where a cutscene's subtitles start, above the screen's bottom edge (CHud::DrawSubtitles: 80 of 448)
-export inline constexpr float CUTSCENE_SUBTITLE_TOP = 80.0f / 448.0f;
-
-// The top and bottom borders of a cutscene, in fractions of the screen's height
-export struct CutsceneLetterbox
-{
-    float top;
-    float bottom;
-    float lift;   // how far down the screen the camera has to bring the picture to sit between them
-};
-
-// The game's picture sits above the screen's centre, which leaves a deeper bottom border for the subtitles. On screens
-// where the subtitles come to sit above that border instead of inside it, the two borders are made equal (together
-// they are as tall as before) and the camera is tilted so that the same picture stays between them.
-export CutsceneLetterbox CalculateCutsceneLetterbox(float screenAspect)
-{
-    const float contentAspect = DEFAULT_ASPECT_RATIO / VANILLA_WINDOW_FRACTION;
-    const float zoom = CalculateCutsceneCameraZoom(screenAspect);
-    const float contentFraction = screenAspect / contentAspect / zoom;
-    const float windowCenter = 0.5f - 0.75f * VANILLA_CENTER_FUDGE_Y * screenAspect / (480.0f * zoom);
-    const float top = std::max(windowCenter - contentFraction * 0.5f, 0.0f);
-    const float bottom = std::max(1.0f - windowCenter - contentFraction * 0.5f, 0.0f);
-
-    // squarer screens (4:3, 5:4): the subtitles are inside the bottom border, as the game has it
-    if (bottom >= CUTSCENE_SUBTITLE_TOP - 0.01f)
-        return { top, bottom, 0.0f };
-
-    const float bar = (top + bottom) * 0.5f;
-    return { bar, bar, bar - top };
+    // Squarer screens (4:3, 5:4) have the subtitles inside the game's bottom border and stay like that. Where they
+    // would sit above it instead, the borders are the film's: equal, and the same picture on every such screen. That
+    // picture is a wider shape than the game's, so it cannot show exactly the same: it is as much wider as it is less
+    // tall (12%), which shows as much in all.
+    if (layout.bottom < CUTSCENE_SUBTITLE_TOP - 0.01f && g_letterboxOn && g_letterboxOn())
+    {
+        layout.film = true;
+        layout.zoom = std::sqrt(FILM_ASPECT_RATIO / GAME_PICTURE_ASPECT) * std::max(1.0f, screenAspect / FILM_ASPECT_RATIO);
+        layout.top = layout.bottom = std::max(1.0f - screenAspect / FILM_ASPECT_RATIO, 0.0f) * 0.5f;
+        layout.side = std::max(1.0f - FILM_ASPECT_RATIO / screenAspect, 0.0f) * 0.5f;
+    }
+    return layout;
 }
 
 static float GetConstraintOffset(const std::optional<float>& constraint, float autoOffset)
@@ -475,6 +497,8 @@ void CDraw::SetFOV(float fov)
 {
     ms_fFOV = fov;
     UpdateScaledFOV(fov);
+    if (g_onCameraFOV)
+        g_onCameraFOV();
 }
 
 bool CDraw::IsScene()
@@ -501,7 +525,7 @@ void CDraw::UpdateScaledFOV(float fov)
     }
     else
     {
-        g_cutsceneCameraZoom = CalculateCutsceneCameraZoom(FindAspectRatio());
+        g_cutsceneCameraZoom = CalculateCutsceneLayout(FindAspectRatio()).zoom;
         ms_fScaledFOV = ConvertFOVforCutscene(fov);
         // Cutscenes fit the field of view to the screen's width instead of the 4:3 height, so the scene appears
         // larger than in gameplay at the same field of view; sprites follow it to keep their size next to the world

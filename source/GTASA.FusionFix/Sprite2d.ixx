@@ -24,11 +24,11 @@ public:
 };
 
 export bool g_noBorderAnim = false;
+export bool g_noReframeAnim = false; // the picture moves at once, not along with the borders
 float s_bordersMult = 0.0f;
 float s_topBar = 0.0f;
 float s_bottomBar = 0.0f;
 float s_pillarWidth = 0.0f;
-float s_cameraZoom = 1.0f;
 bool s_hasPillar = false;
 bool s_hasLetterbox = false;
 uint32_t s_lastActiveMs = 0;
@@ -36,8 +36,8 @@ uint32_t s_lastTickMs = 0;
 uint32_t s_lastExitDrawMs = 0;
 constexpr float BORDER_ANIM_SECS = 0.35f;
 
-// The cutscene window geometry constants and the camera zoom (CalculateCutsceneCameraZoom) live in Draw, where the
-// camera needs them as well.
+// The cutscene layout (CalculateCutsceneLayout: borders and camera zoom) lives in Draw, where the camera needs it as
+// well.
 
 export bool g_isMouseCursor = false;
 bool g_skipXCorrection = false;
@@ -246,33 +246,87 @@ void RenderBorderBars()
     g_drawingBars = false;
 }
 
-// The equal borders of wide screens (CalculateCutsceneLetterbox), if the screen and the borders setting call for them
-static std::optional<CutsceneLetterbox> GetEqualBordersLayout()
+// Brings the borders' state (how far in they are) up to the current frame. The camera asks for it and then the border
+// drawing does, and a second call in the same frame changes nothing
+static void UpdateBorderAnim(CCamera* camera)
 {
-    const auto pref = FrontendMenuManager->m_bWidescreenOn;
-    if (pref != CutsceneBordersMode::Letterbox && pref != CutsceneBordersMode::Both)
-        return std::nullopt;
+    const uint32_t now = CTimer::m_snTimeInMilliseconds;
 
-    const float screenAspect = SCREEN_WIDTH / SCREEN_HEIGHT;
-    if (screenAspect > DEFAULT_ASPECT_RATIO / VANILLA_WINDOW_FRACTION) // pillarbox screens have no top and bottom borders
-        return std::nullopt;
+    const bool widescreenOn = camera->m_bWideScreenOn;
+    const bool isFading = camera->GetFading();
+    const float fadeAlpha = camera->m_fFadeAlpha;
 
-    const CutsceneLetterbox bars = CalculateCutsceneLetterbox(screenAspect);
-    if (bars.lift <= 0.0f)
-        return std::nullopt;
-    return bars;
+    // screen faded but m_bFading already cleared (the fade finishes a frame before the flag is cleared,
+    // and zero-timeout fades are processed by ProcessFade before rendering)
+    const bool isFadedScreen = !isFading && fadeAlpha > 50.0f;
+
+    // CCamera::ProcessFade: flag 1 lowers m_fFadeAlpha towards 0 (the screen fades in from black),
+    // flag 0 raises it towards 255 (the screen fades out to black)
+    const bool isFadingIn = isFading && static_cast<uint16_t>(camera->m_nFadeInOutFlag) == 1;
+
+    if (g_noBorderAnim)
+        s_bordersMult = widescreenOn ? 1.0f : 0.0f;
+    else if (isFading && !isFadingIn)
+    {
+        // Fading out: the borders stay as they are until the screen is black.
+        // Keep the animation clock current so the first frame after the fade doesn't jump ahead.
+        s_lastTickMs = now;
+    }
+    else if (isFadingIn || isFadedScreen)
+    {
+        // Black screen, or fading in from it: the borders already are in the state the screen is about to show
+        // (up for a cutscene that is starting, gone for one that has ended), so the fade reveals them as they are.
+        s_bordersMult = widescreenOn ? 1.0f : 0.0f;
+        s_lastTickMs = now;
+    }
+    else
+        TickBorderAnim(now, widescreenOn);
 }
 
-// The same while a cutscene or scripted shot is showing them: long subtitles keep above the bottom border and the help
-// box below the top one
-export std::optional<CutsceneLetterbox> GetEqualCutsceneBorders()
+// The film borders' layout while a cutscene or scripted shot is showing them: the subtitles keep above the bottom one and
+// the help box below the top one
+export std::optional<CutsceneLayout> GetFilmCutsceneLayout()
 {
     if (!TheCamera->m_bWideScreenOn)
         return std::nullopt;
-    return GetEqualBordersLayout();
+
+    const CutsceneLayout layout = CalculateCutsceneLayout(SCREEN_WIDTH / SCREEN_HEIGHT);
+    if (!layout.film)
+        return std::nullopt;
+    return layout;
 }
 
-static inline int8_t GetTopCutsceneBorderHeightForHelpText()
+// The camera has just set the frame's field of view and its matrix is made. With the film borders, tilts it up so that
+// the middle of the game's picture is in the middle of the screen. The view matrix, the frustum and the renderer's camera
+// are all made from this matrix next, so everything on screen follows.
+static void FrameCutsceneCamera()
+{
+    static CVector framed(0.0f, 0.0f, 0.0f); // the forward vector as the last call left it: a frame is tilted only once
+
+    CCamera* camera = &TheCamera.get();
+    UpdateBorderAnim(camera); // as of this frame, so the framing is not a frame behind when the borders come or go
+
+    // How much of the framing to apply: along with the borders as they slide, or all at once
+    const float shown = g_noReframeAnim ? (camera->m_bWideScreenOn ? 1.0f : 0.0f) : s_bordersMult;
+    if (shown <= 0.0f || !CalculateCutsceneLayout(SCREEN_WIDTH / SCREEN_HEIGHT).film)
+        return;
+
+    CMatrix& matrix = *reinterpret_cast<CMatrix*>(reinterpret_cast<uint8_t*>(camera) + 0x974); // m_mCameraMatrix
+    if (matrix.GetForward() == framed)
+        return;
+
+    const float tangent = GAME_PICTURE_CENTER * shown * Tan(DEGTORAD(CDraw::GetFOV() * 0.5f));
+    const float c = 1.0f / std::sqrt(1.0f + tangent * tangent), s = tangent * c;
+    const CVector forward = matrix.GetForward(), up = matrix.GetUp();
+    matrix.GetForward() = forward * c + up * s;
+    matrix.GetUp() = up * c - forward * s;
+    framed = matrix.GetForward();
+}
+
+// The help box's height factor in CHud::DrawHelpText: the HUD's height scale, in 448ths of the screen's height
+static float** s_helpTextHeight = nullptr;
+
+static inline uint8_t GetTopCutsceneBorderHeightForHelpText()
 {
     auto pref = FrontendMenuManager->m_bWidescreenOn;
     if (!pref)
@@ -288,16 +342,10 @@ static inline int8_t GetTopCutsceneBorderHeightForHelpText()
     if (topBorder <= 0.0f)
         return 0;
 
-    // The game adds 0.6 of this value, in 448ths of the screen's height, to the help box's position. With the deeper
-    // top border of the equal layout, hand it what puts the box as far below the border as it is below the screen's top
-    if (GetEqualCutsceneBorders())
-        topBorder *= 448.0f / (0.6f * SCREEN_HEIGHT);
-
-    int offset = (int)(topBorder + 0.5f);
-    if (offset > 127)
-        offset = 127;
-
-    return (int8_t)offset;
+    // The game adds 0.6 of this value times the height factor to the help box's position: hand it what puts the box as
+    // far below the border as it is below the screen's top without one. The game reads the value as unsigned
+    const float offset = topBorder / (0.6f * SCREEN_HEIGHT * **s_helpTextHeight);
+    return static_cast<uint8_t>(std::min(offset, 255.0f) + 0.5f);
 }
 
 // The two backgrounds drawn in a 4:3 frame. Called for every textured 2D sprite: the first letter rules most of them out
@@ -523,68 +571,21 @@ void __fastcall DrawBordersForWideScreen(CCamera* camera, void* edx)
 {
     g_skipXCorrection = true;
 
-    uint32_t now = CTimer::m_snTimeInMilliseconds;
-
-    bool widescreenOn = camera->m_bWideScreenOn;
-    bool isFading = camera->GetFading();
-    float fadeAlpha = camera->m_fFadeAlpha;
-
-    // screen faded but m_bFading already cleared (the fade finishes a frame before the flag is cleared,
-    // and zero-timeout fades are processed by ProcessFade before rendering)
-    bool isFadedScreen = !isFading && fadeAlpha > 50.0f;
-
-    // CCamera::ProcessFade: flag 1 lowers m_fFadeAlpha towards 0 (the screen fades in from black),
-    // flag 0 raises it towards 255 (the screen fades out to black)
-    const bool isFadingIn = isFading && static_cast<uint16_t>(camera->m_nFadeInOutFlag) == 1;
-
-    if (g_noBorderAnim)
-        s_bordersMult = widescreenOn ? 1.0f : 0.0f;
-    else if (isFading && !isFadingIn)
-    {
-        // Fading out: the borders stay as they are until the screen is black.
-        // Keep the animation clock current so the first frame after the fade doesn't jump ahead.
-        s_lastTickMs = now;
-    }
-    else if (isFadingIn || isFadedScreen)
-    {
-        // Black screen, or fading in from it: the borders already are in the state the screen is about to show
-        // (up for a cutscene that is starting, gone for one that has ended), so the fade reveals them as they are.
-        s_bordersMult = widescreenOn ? 1.0f : 0.0f;
-        s_lastTickMs = now;
-    }
-    else
-        TickBorderAnim(now, widescreenOn);
+    const uint32_t now = CTimer::m_snTimeInMilliseconds;
+    const bool widescreenOn = camera->m_bWideScreenOn;
+    UpdateBorderAnim(camera);
 
     // compute geometry whenever the cutscene is active, even during fades, so
     // the cutscene zoom is correct from the first frame (no FOV jump later)
     bool shouldComputeGeometry = widescreenOn;
     if (shouldComputeGeometry)
     {
-        const float screenAspect = (float)SCREEN_WIDTH / (float)SCREEN_HEIGHT;
-        const float contentAspect = DEFAULT_ASPECT_RATIO / VANILLA_WINDOW_FRACTION;
-
-        s_hasLetterbox = false;
-        s_hasPillar = false;
-        s_topBar = 0.0f;
-        s_bottomBar = 0.0f;
-        s_pillarWidth = 0.0f;
-        s_cameraZoom = CalculateCutsceneCameraZoom(screenAspect);
-
-        if (screenAspect > contentAspect)
-        {
-            // Pillarbox
-            s_hasPillar = true;
-            float contentWidth = SCREEN_HEIGHT * contentAspect;
-            s_pillarWidth = (SCREEN_WIDTH - contentWidth) * 0.5f;
-        }
-        else
-        {
-            // Letterbox
-            s_hasLetterbox = true;
-            const CutsceneLetterbox bars = CalculateCutsceneLetterbox(screenAspect);
-            s_topBar = bars.top * SCREEN_HEIGHT;
-            s_bottomBar = bars.bottom * SCREEN_HEIGHT;
-        }
+        const CutsceneLayout layout = CalculateCutsceneLayout((float)SCREEN_WIDTH / (float)SCREEN_HEIGHT);
+        s_topBar = layout.top * SCREEN_HEIGHT;
+        s_bottomBar = layout.bottom * SCREEN_HEIGHT;
+        s_pillarWidth = layout.side * SCREEN_WIDTH;
+        s_hasLetterbox = layout.top > 0.0f || layout.bottom > 0.0f;
+        s_hasPillar = layout.side > 0.0f;
 
         if (camera->m_nBlurType == eMotionBlurType::NONE || camera->m_nBlurType == eMotionBlurType::LIGHT_SCENE)
             camera->m_nMotionBlurAddAlpha = 80;
@@ -610,7 +611,7 @@ void __fastcall DrawBordersForWideScreen(CCamera* camera, void* edx)
     }
 
     // The cutscene FOV is applied instantly, no animation: CDraw::SetFOV takes the zoom from the screen's aspect ratio
-    // (CalculateCutsceneCameraZoom) as the camera sets the field of view, not from this drawing, which comes a frame
+    // (CalculateCutsceneLayout) as the camera sets the field of view, not from this drawing, which comes a frame
     // too late for the first frame of a cutscene.
 
     g_skipXCorrection = false;
@@ -621,6 +622,14 @@ class Sprite2d
 public:
     Sprite2d()
     {
+        // Draw's camera asks for these: no code of the game to find, so nothing here can fail
+        g_letterboxOn = []()
+        {
+            const auto pref = FrontendMenuManager->m_bWidescreenOn;
+            return pref == CutsceneBordersMode::Letterbox || pref == CutsceneBordersMode::Both;
+        };
+        g_onCameraFOV = FrameCutsceneCamera;
+
         WFP::onGameInitEvent() += WFP_HERE | []()
         {
             {
@@ -730,36 +739,6 @@ public:
 
                 pattern = hook::pattern("E8 ? ? ? ? 56 6A ? E8 ? ? ? ? 83 C4 ? 85 C0");
                 shDrawBordersForWideScreen = safetyhook::create_inline(injector::GetBranchDestination(pattern.get_first()).as_int(), DrawBordersForWideScreen);
-
-                // Tilt the cutscene camera for the equal borders of wide screens, so the same picture stays between them.
-                // CCamera::Process has just set the frame's field of view; the view matrix, the frustum and the
-                // renderer's camera are all made from the camera matrix next, so everything on screen follows.
-                pattern = hook::pattern("E8 ? ? ? ? 83 C4 04 6A 01 55 8B CE E8 ? ? ? ? 55 8B CE E8");
-                static auto TiltCutsceneCameraHook = safetyhook::create_mid(pattern.get_first(8), [](SafetyHookContext& regs)
-                {
-                    // In step with the borders, so that the picture slides with them as they come and go
-                    const float shown = g_noBorderAnim ? (TheCamera->m_bWideScreenOn ? 1.0f : 0.0f) : s_bordersMult;
-                    if (shown <= 0.0f)
-                        return;
-
-                    if (const auto bars = GetEqualBordersLayout())
-                    {
-                        CMatrix& matrix = *reinterpret_cast<CMatrix*>(regs.esi + 0x974); // CCamera::m_mCameraMatrix
-                        const float tangent = bars->lift * shown * 2.0f * SCREEN_VIEWWINDOW / SCREEN_ASPECT_RATIO;
-                        const float c = 1.0f / std::sqrt(1.0f + tangent * tangent), s = tangent * c;
-                        const CVector forward = matrix.GetForward(), up = matrix.GetUp();
-                        matrix.GetForward() = forward * c + up * s;
-                        matrix.GetUp() = up * c - forward * s;
-                    }
-                });
-
-                //CHud::DrawHelpText (help text is lower with widescreen borders, not needed)
-                pattern = hook::pattern("8A 0D ? ? ? ? 84 C9 75 ? B0");
-                injector::MakeNOP(pattern.get_first(), 12, true);
-                static auto DrawHelpTextHook = safetyhook::create_mid(pattern.get_first(), [](SafetyHookContext& regs)
-                {
-                    *(int8_t*)&regs.eax = GetTopCutsceneBorderHeightForHelpText();
-                });
             }
 
             {
@@ -775,6 +754,20 @@ public:
                     fZero = std::min(fWidescreenHudOffset43, 0.0f);
                 };
             }
+        };
+
+        // On its own: if another mod has changed this code, the rest of the sprite fixes still go in
+        WFP::onGameInitEvent() += WFP_HERE | []()
+        {
+            //CHud::DrawHelpText (help text is lower with widescreen borders, not needed)
+            auto pattern = hook::pattern("8A 0D ? ? ? ? 84 C9 75 ? B0");
+            void* position = pattern.get_first();
+            s_helpTextHeight = pattern.get_first<float*>(0x21); // fmul at 58BBA7
+            injector::MakeNOP(position, 12, true);
+            static auto DrawHelpTextHook = safetyhook::create_mid(position, [](SafetyHookContext& regs)
+            {
+                *(uint8_t*)&regs.eax = GetTopCutsceneBorderHeightForHelpText();
+            });
         };
     }
 } Sprite2d;

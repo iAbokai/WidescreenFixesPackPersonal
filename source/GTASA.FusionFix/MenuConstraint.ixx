@@ -185,10 +185,12 @@ namespace MenuConstraintHooks
         return Triangle.unsafe_ccall<int>(translated.empty() ? vertices : translated.data(), count, a, b, c);
     }
 
+    // 0 when the code isn't there: another mod has changed it (New 2 Player Deluxe rewrites the start of the menu's
+    // drawing, input and mouse code)
     uintptr_t FindUnique(const char* signature)
     {
         auto pattern = hook::pattern(signature);
-        return reinterpret_cast<uintptr_t>(pattern.get_first());
+        return pattern.empty() ? 0 : reinterpret_cast<uintptr_t>(pattern.get_first());
     }
 
     // Found when the plugin starts: the menu's other hooks (frame limiter, scroll indicators) change these entries
@@ -199,20 +201,22 @@ namespace MenuConstraintHooks
     };
     Located& Locate()
     {
-        static Located located = []()
+        static Located located{};
+        // What wasn't found is looked for again at the next call
+        auto find = [](uintptr_t& address, const char* signature)
         {
-            Located l{};
-            l.draw = FindUnique(DrawSignature);
-            l.input = FindUnique(InputSignature);
-            l.mouse = FindUnique(MouseSignature);
-            l.transition = TransitionSignature ? FindUnique(TransitionSignature) : 0;
-            l.video = FindUnique(VideoSignature);
-            l.font = FindUnique(FontSignature);
-            l.primitive = FindUnique("A1 ? ? ? ? FF 60 30 90 90 90 90 90 90 90 90");
-            l.centre = CentreSignature ? FindUnique(CentreSignature) : 0;
-            l.preview = PreviewSignature ? FindUnique(PreviewSignature) : 0;
-            return l;
-        }();
+            if (!address && signature)
+                address = FindUnique(signature);
+        };
+        find(located.draw, DrawSignature);
+        find(located.input, InputSignature);
+        find(located.mouse, MouseSignature);
+        find(located.transition, TransitionSignature);
+        find(located.video, VideoSignature);
+        find(located.font, FontSignature);
+        find(located.primitive, "A1 ? ? ? ? FF 60 30 90 90 90 90 90 90 90 90");
+        find(located.centre, CentreSignature);
+        find(located.preview, PreviewSignature);
         return located;
     }
 
@@ -221,6 +225,11 @@ namespace MenuConstraintHooks
         auto& l = Locate();
         const auto draw = l.draw, input = l.input, mouse = l.mouse, transition = l.transition, video = l.video, font = l.font;
         const auto primitive = l.primitive, centre = l.centre, preview = l.preview;
+        if (!draw || !input || !mouse || !video || !font || !primitive)
+        {
+            WFP::AppendLog("MenuConstraint.ixx: another mod has changed the menu's code, so the menu aspect ratio option is off\r\n");
+            return false;
+        }
         auto engine = **reinterpret_cast<uintptr_t***>(primitive + 1);
         if (!engine) return false;
         RenderFonts = reinterpret_cast<decltype(RenderFonts)>(FontAddress(font));

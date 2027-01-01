@@ -109,9 +109,9 @@ namespace Subtitles
             float lineHeight = 18.0f * *FontScaleY;
             float bottom = y + GetNumberLines(x, y, text) * lineHeight;
             float limit = SCREEN_HEIGHT - SCREEN_STRETCH_Y(6.0f);
-            // and above the bottom border of a cutscene on wide screens, where they don't sit inside it
-            if (const auto bars = GetEqualCutsceneBorders())
-                limit = std::min(limit, SCREEN_HEIGHT * (1.0f - bars->bottom) - SCREEN_STRETCH_Y(2.0f));
+            // and above the bottom film border of a cutscene, with the gap they keep from the screen's edge
+            if (const auto layout = GetFilmCutsceneLayout())
+                limit -= SCREEN_HEIGHT * layout->bottom;
             if (bottom > limit)
                 y -= bottom - limit;
         }
@@ -167,6 +167,8 @@ public:
             static auto& fSubtitlesScale = settings.Float("MAIN.SubtitlesScale");
             g_noBorderAnim = !settings.Bool("MAIN.AnimatedCutsceneBorders");
             OnSettingChange("MAIN.AnimatedCutsceneBorders", []() { g_noBorderAnim = !FixSettings().Bool("MAIN.AnimatedCutsceneBorders"); });
+            g_noReframeAnim = !settings.Bool("MAIN.AnimatedCutsceneReframing");
+            OnSettingChange("MAIN.AnimatedCutsceneReframing", []() { g_noReframeAnim = !FixSettings().Bool("MAIN.AnimatedCutsceneReframing"); });
 
             constexpr auto INV_DEFAULT_SCREEN_HEIGHT = 1.0f / (float)DEFAULT_SCREEN_HEIGHT;
             constexpr auto INV_DEFAULT_SCREEN_HEIGHT_MENU = 1.0f / 448.0f;

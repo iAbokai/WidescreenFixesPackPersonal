@@ -421,6 +421,20 @@
       }
     },
     {
+      "id": "MAIN.AnimatedCutsceneReframing",
+      "type": "bool",
+      "default": 1,
+      "label": "@reframeanim",
+      "description": "@reframeanim.description",
+      "page": "display",
+      "group": "@group.hud",
+      "presets": {
+        "vanilla": 0,
+        "recommended": 1,
+        "enhanced": 1
+      }
+    },
+    {
       "id": "MAIN.MenuAspectRatioConstraint",
       "type": "string",
       "default": "16:9",

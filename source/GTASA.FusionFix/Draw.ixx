@@ -107,12 +107,11 @@ export CutsceneLayout CalculateCutsceneLayout(float screenAspect)
 
     // Squarer screens (4:3, 5:4) have the subtitles inside the game's bottom border and stay like that. Where they
     // would sit above it instead, the borders are the film's: equal, and the same picture on every such screen. That
-    // picture is a wider shape than the game's, so it cannot show exactly the same: it is as much wider as it is less
-    // tall (12%), which shows as much in all.
+    // picture is a wider shape than the game's: it keeps the game's whole height and shows more at the sides (26%).
     if (layout.bottom < CUTSCENE_SUBTITLE_TOP - 0.01f && g_letterboxOn && g_letterboxOn())
     {
         layout.film = true;
-        layout.zoom = std::sqrt(FILM_ASPECT_RATIO / GAME_PICTURE_ASPECT) * std::max(1.0f, screenAspect / FILM_ASPECT_RATIO);
+        layout.zoom = FILM_ASPECT_RATIO / GAME_PICTURE_ASPECT * std::max(1.0f, screenAspect / FILM_ASPECT_RATIO);
         layout.top = layout.bottom = std::max(1.0f - screenAspect / FILM_ASPECT_RATIO, 0.0f) * 0.5f;
         layout.side = std::max(1.0f - FILM_ASPECT_RATIO / screenAspect, 0.0f) * 0.5f;
     }

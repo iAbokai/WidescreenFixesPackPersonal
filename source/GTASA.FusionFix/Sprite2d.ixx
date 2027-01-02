@@ -283,20 +283,23 @@ static void UpdateBorderAnim(CCamera* camera)
         TickBorderAnim(now, widescreenOn);
 }
 
-// The film borders' layout while a cutscene or scripted shot is showing them: the subtitles keep above the bottom one and
-// the help box below the top one
-export std::optional<CutsceneLayout> GetFilmCutsceneLayout()
+// The equal borders' layout while a cutscene or scripted shot is showing them, as far in as they are now: the
+// subtitles keep above the bottom one
+export std::optional<CutsceneLayout> GetCentredCutsceneLayout()
 {
     if (!TheCamera->m_bWideScreenOn)
         return std::nullopt;
 
-    const CutsceneLayout layout = CalculateCutsceneLayout(SCREEN_WIDTH / SCREEN_HEIGHT);
-    if (!layout.film)
+    CutsceneLayout layout = CalculateCutsceneLayout(SCREEN_WIDTH / SCREEN_HEIGHT);
+    if (!layout.centred)
         return std::nullopt;
+    layout.top *= s_bordersMult;
+    layout.bottom *= s_bordersMult;
+    layout.side *= s_bordersMult;
     return layout;
 }
 
-// The camera has just set the frame's field of view and its matrix is made. With the film borders, tilts it up so that
+// The camera has just set the frame's field of view and its matrix is made. With the equal borders, tilts it up so that
 // the middle of the game's picture is in the middle of the screen. The view matrix, the frustum and the renderer's camera
 // are all made from this matrix next, so everything on screen follows.
 static void FrameCutsceneCamera()
@@ -306,9 +309,10 @@ static void FrameCutsceneCamera()
     CCamera* camera = &TheCamera.get();
     UpdateBorderAnim(camera); // as of this frame, so the framing is not a frame behind when the borders come or go
 
-    // How much of the framing to apply: along with the borders as they slide, or all at once
-    const float shown = g_noReframeAnim ? (camera->m_bWideScreenOn ? 1.0f : 0.0f) : s_bordersMult;
-    if (shown <= 0.0f || !CalculateCutsceneLayout(SCREEN_WIDTH / SCREEN_HEIGHT).film)
+    // How much of the framing to apply: along with the borders as they slide. With that off it goes with the view
+    // instead: eased where the camera holds still or moves on, at once where it jumps to another shot
+    const float shown = !g_noReframeAnim && !g_noBorderAnim ? s_bordersMult : GetSceneViewAmount();
+    if (shown <= 0.0f || !CalculateCutsceneLayout(SCREEN_WIDTH / SCREEN_HEIGHT).centred)
         return;
 
     CMatrix& matrix = *reinterpret_cast<CMatrix*>(reinterpret_cast<uint8_t*>(camera) + 0x974); // m_mCameraMatrix
@@ -610,9 +614,9 @@ void __fastcall DrawBordersForWideScreen(CCamera* camera, void* edx)
             RenderBorderBars();
     }
 
-    // The cutscene FOV is applied instantly, no animation: CDraw::SetFOV takes the zoom from the screen's aspect ratio
-    // (CalculateCutsceneLayout) as the camera sets the field of view, not from this drawing, which comes a frame
-    // too late for the first frame of a cutscene.
+    // The cutscene FOV doesn't come from here: CDraw::SetFOV takes the zoom from the screen's aspect ratio
+    // (CalculateCutsceneLayout) as the camera sets the field of view, and this drawing comes a frame too late for
+    // the first frame of a cutscene.
 
     g_skipXCorrection = false;
 }
@@ -763,6 +767,11 @@ public:
             auto pattern = hook::pattern("8A 0D ? ? ? ? 84 C9 75 ? B0");
             void* position = pattern.get_first();
             s_helpTextHeight = pattern.get_first<float*>(0x21); // fmul at 58BBA7
+            // The game jumps over this with widescreen off (je at 58BB86). Run then too, so that the box goes back up
+            // along with the top border as it slides out, instead of jumping there
+            const auto skip = pattern.get_first<uint8_t>(-2);
+            if (skip[0] == 0x74 && skip[1] == 12)
+                injector::MakeNOP(skip, 2, true);
             injector::MakeNOP(position, 12, true);
             static auto DrawHelpTextHook = safetyhook::create_mid(position, [](SafetyHookContext& regs)
             {

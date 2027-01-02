@@ -109,8 +109,8 @@ namespace Subtitles
             float lineHeight = 18.0f * *FontScaleY;
             float bottom = y + GetNumberLines(x, y, text) * lineHeight;
             float limit = SCREEN_HEIGHT - SCREEN_STRETCH_Y(6.0f);
-            // and above the bottom film border of a cutscene, with the gap they keep from the screen's edge
-            if (const auto layout = GetFilmCutsceneLayout())
+            // and above the bottom border of a cutscene, with the gap they keep from the screen's edge
+            if (const auto layout = GetCentredCutsceneLayout())
                 limit -= SCREEN_HEIGHT * layout->bottom;
             if (bottom > limit)
                 y -= bottom - limit;

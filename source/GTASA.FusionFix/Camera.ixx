@@ -28,7 +28,7 @@ enum eEntityType : unsigned char
     ENTITY_TYPE_NOTINPOOLS
 };
 
-enum eCamMode : uint16_t
+export enum eCamMode : uint16_t
 {
     MODE_NONE = 0,                              // 0x00
     MODE_TOPDOWN = 1,                           // 0x01

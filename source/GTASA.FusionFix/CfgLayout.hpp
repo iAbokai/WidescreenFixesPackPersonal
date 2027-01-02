@@ -48,8 +48,10 @@ namespace CfgLayout
 
         { "", "Cutscenes and videos" },
         { "MAIN.CutsceneBorders", "Black bars" },
+        { "MAIN.CutsceneBordersShape", "Cutscene picture on wide screens" },
         { "MAIN.AnimatedCutsceneBorders", "Black bars slide in and out" },
-        { "MAIN.AnimatedCutsceneReframing", "The picture moves smoothly along with the bars; off: at once" },
+        { "MAIN.AnimatedCutsceneReframing", "Picture moves along with the bars; off: at once on a camera cut" },
+        { "MAIN.SmoothCutsceneFOV", "Field of view eases at scene start and end, unless the camera cuts" },
         { "MAIN.FMVWidescreenMode", "Videos" },
         { "MAIN.SkipIntro", "Skip the logo videos" },
 

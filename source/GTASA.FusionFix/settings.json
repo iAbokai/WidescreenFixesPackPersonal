@@ -407,6 +407,33 @@
       }
     },
     {
+      "id": "MAIN.CutsceneBordersShape",
+      "type": "choice",
+      "default": 0,
+      "choices": [
+        {
+          "value": 0,
+          "label": "@bordershape.original"
+        },
+        {
+          "value": 1,
+          "label": "@bordershape.film"
+        }
+      ],
+      "label": "@bordershape",
+      "description": "@bordershape.description",
+      "page": "display",
+      "group": "@group.hud",
+      "control": [
+        "cycler"
+      ],
+      "presets": {
+        "vanilla": 0,
+        "recommended": 0,
+        "enhanced": 0
+      }
+    },
+    {
       "id": "MAIN.AnimatedCutsceneBorders",
       "type": "bool",
       "default": 1,
@@ -426,6 +453,20 @@
       "default": 1,
       "label": "@reframeanim",
       "description": "@reframeanim.description",
+      "page": "display",
+      "group": "@group.hud",
+      "presets": {
+        "vanilla": 0,
+        "recommended": 1,
+        "enhanced": 1
+      }
+    },
+    {
+      "id": "MAIN.SmoothCutsceneFOV",
+      "type": "bool",
+      "default": 1,
+      "label": "@fovanim",
+      "description": "@fovanim.description",
       "page": "display",
       "group": "@group.hud",
       "presets": {

@@ -13,6 +13,7 @@ export module Draw;
 import Skeleton;
 import CutsceneMgr;
 import Camera;
+import Timer;
 
 template<typename... Args>
 class ResChange : public WFP::Event<Args...>
@@ -65,8 +66,14 @@ constexpr float GAME_PICTURE_ASPECT = DEFAULT_ASPECT_RATIO / GAME_PICTURE_HEIGHT
 export inline constexpr float GAME_PICTURE_CENTER =
     (0.5f - GAME_TOP_BORDER - GAME_PICTURE_HEIGHT * 0.5f) * 2.0f / DEFAULT_ASPECT_RATIO;
 
-// The picture between the film borders has the shape of Red Dead Redemption 2's cinematics
+// The cinema shape, that of Red Dead Redemption 2's cinematics
 export inline constexpr float FILM_ASPECT_RATIO = 2.35f;
+
+// From the settings, read with the camera's below: the shape of the picture on wider screens (the game's own or
+// FILM_ASPECT_RATIO, MAIN.CutsceneBordersShape), and whether the view eases into and out of cutscenes
+// (MAIN.SmoothCutsceneFOV)
+float fPictureAspectRatio = GAME_PICTURE_ASPECT;
+bool bSmoothCutsceneFOV = true;
 
 // A cutscene's (or scripted shot's) layout on a screen
 export struct CutsceneLayout
@@ -74,7 +81,7 @@ export struct CutsceneLayout
     float zoom = 1.0f;                  // of the camera's view (tan-space), 1 = the game's horizontal field of view
     float top = 0.0f, bottom = 0.0f;    // borders, in fractions of the screen's height
     float side = 0.0f;                  // each side border, in fractions of the screen's width
-    bool film = false;                  // the film borders, with the game's picture framed in the screen's middle
+    bool centred = false;               // equal borders, with the game's picture framed in the screen's middle
 };
 
 // It follows from the screen's aspect ratio and the borders setting alone, and both the camera and the border drawing
@@ -106,14 +113,15 @@ export CutsceneLayout CalculateCutsceneLayout(float screenAspect)
     }
 
     // Squarer screens (4:3, 5:4) have the subtitles inside the game's bottom border and stay like that. Where they
-    // would sit above it instead, the borders are the film's: equal, and the same picture on every such screen. That
-    // picture is a wider shape than the game's: it keeps the game's whole height and shows more at the sides (26%).
+    // would sit above it instead, the borders are equal, with the same picture on every such screen, in one of two
+    // shapes: the game's own (1.86:1), which shows what the game was made to show, or 2.35:1, which keeps the game's
+    // whole height and shows more at the sides (26%).
     if (layout.bottom < CUTSCENE_SUBTITLE_TOP - 0.01f && g_letterboxOn && g_letterboxOn())
     {
-        layout.film = true;
-        layout.zoom = FILM_ASPECT_RATIO / GAME_PICTURE_ASPECT * std::max(1.0f, screenAspect / FILM_ASPECT_RATIO);
-        layout.top = layout.bottom = std::max(1.0f - screenAspect / FILM_ASPECT_RATIO, 0.0f) * 0.5f;
-        layout.side = std::max(1.0f - FILM_ASPECT_RATIO / screenAspect, 0.0f) * 0.5f;
+        layout.centred = true;
+        layout.zoom = fPictureAspectRatio / GAME_PICTURE_ASPECT * std::max(1.0f, screenAspect / fPictureAspectRatio);
+        layout.top = layout.bottom = std::max(1.0f - screenAspect / fPictureAspectRatio, 0.0f) * 0.5f;
+        layout.side = std::max(1.0f - fPictureAspectRatio / screenAspect, 0.0f) * 0.5f;
     }
     return layout;
 }
@@ -127,6 +135,95 @@ static float GetConstraintOffset(const std::optional<float>& constraint, float a
         return value;
     const float aspect = ClampHudAspectRatio(value, SCREEN_WIDTH / SCREEN_HEIGHT);
     return CalculateWidescreenOffset(SCREEN_HEIGHT * aspect, SCREEN_HEIGHT, SCREEN_WIDTH, SCREEN_HEIGHT, 0.0, true);
+}
+
+// The game switches between the gameplay view and the one of a cutscene or scripted shot (widescreen) from one frame to
+// the next. Where the camera holds still or moves on smoothly, the view eases from one to the other; where it jumps to
+// another shot there is nothing to ease, and the new view is there at once
+namespace SceneBlend
+{
+    constexpr float Seconds = 0.35f;        // as long as the borders take
+    constexpr uint32_t CutWindowMs = 100;   // a jump this shortly before the switch belongs to it
+    constexpr uint32_t ViewButtonMs = 500;  // the view changed by the player (V) is not another shot
+
+    float amount = 0.0f;                    // 0 the gameplay view, 1 the cutscene's, linear in time
+    uint32_t lastMs = 0, cutMs = 0, viewButtonMs = 0;
+    CVector position(0.0f, 0.0f, 0.0f), forward(0.0f, 1.0f, 0.0f);
+    float speed = 0.0f, turnRate = 0.0f;    // of the camera, per second
+    int mode = MODE_NONE;
+    uint32_t carZoom = 0, pedZoom = 0;
+
+    // A camera the player steers can swing quickly by itself
+    bool IsSteered(int cameraMode)
+    {
+        switch (cameraMode)
+        {
+        case MODE_BEHINDCAR: case MODE_FOLLOWPED: case MODE_AIMING: case MODE_SNIPER: case MODE_ROCKETLAUNCHER:
+        case MODE_1STPERSON: case MODE_CAM_ON_A_STRING: case MODE_BEHINDBOAT: case MODE_M16_1STPERSON:
+        case MODE_HELICANNON_1STPERSON: case MODE_CAMERA: case MODE_ROCKETLAUNCHER_HS: case MODE_AIMWEAPON:
+        case MODE_AIMWEAPON_FROMCAR: case MODE_AIMWEAPON_ATTACHED:
+            return true;
+        }
+        return false;
+    }
+
+    // Whether the camera is at another shot than on the last frame instead of having moved there: further away or
+    // turned more than the way it was moving accounts for
+    bool CameraCut(const CCamera& camera, uint32_t now, float dt)
+    {
+        const CMatrix& matrix = *reinterpret_cast<const CMatrix*>(reinterpret_cast<const uint8_t*>(&camera) + 0x974); // m_mCameraMatrix
+        const CVector newPosition = matrix.GetPosition(), newForward = matrix.GetForward();
+        const int newMode = camera.m_aCams[std::min<int>(camera.m_nActiveCam, 2)].Mode;
+        if (camera.m_nCarZoom != carZoom || camera.m_nPedZoom != pedZoom)
+            viewButtonMs = now;
+
+        const float moved = Distance(position, newPosition);
+        const float turned = std::acos(std::clamp(DotProduct(forward, newForward), -1.0f, 1.0f));
+        const bool steered = newMode == mode && IsSteered(newMode);
+        const float moveLimit = std::max(steered ? 6.0f : 1.0f, speed * dt * 3.0f + 0.5f);
+        const float turnLimit = std::max(DEGTORAD(steered ? 45.0f : 8.0f), turnRate * dt * 3.0f + DEGTORAD(4.0f));
+        const bool cut = (moved > moveLimit || turned > turnLimit) && now - viewButtonMs > ViewButtonMs;
+
+        position = newPosition;
+        forward = newForward;
+        speed = moved / dt;
+        turnRate = turned / dt;
+        mode = newMode;
+        carZoom = camera.m_nCarZoom;
+        pedZoom = camera.m_nPedZoom;
+        return cut;
+    }
+
+    // As the camera sets the field of view: its matrix is made, and not yet tilted (Sprite2d)
+    void Update(bool scene)
+    {
+        const uint32_t now = CTimer::m_snTimeInMilliseconds;
+        if (lastMs && now == lastMs)
+            return; // once a frame: a second view of the same frame (split screen) changes nothing
+        const bool first = !lastMs;
+        const float dt = std::clamp((now - lastMs) / 1000.0f, 0.001f, 0.1f);
+        lastMs = now;
+
+        const CCamera& camera = TheCamera.get();
+        if (CameraCut(camera, now, dt) || first)
+            cutMs = now;
+
+        // A screen that is all but black hides the switch as well as a jump does
+        if (now - cutMs <= CutWindowMs || camera.m_fFadeAlpha > 200.0f)
+            amount = scene ? 1.0f : 0.0f;
+        else
+            amount = std::clamp(amount + (scene ? dt : -dt) / Seconds, 0.0f, 1.0f);
+    }
+
+    // How far towards the cutscene view this frame is, 0 to 1
+    float Amount(bool scene)
+    {
+        // Without the camera's calls (another mod sets the field of view by itself) there is nothing to blend with
+        const uint32_t now = CTimer::m_snTimeInMilliseconds;
+        if (!lastMs || now - lastMs > 200)
+            return scene ? 1.0f : 0.0f;
+        return amount * amount * (3.0f - 2.0f * amount);
+    }
 }
 
 export class CDraw
@@ -495,9 +592,16 @@ export namespace FOVManager
 void CDraw::SetFOV(float fov)
 {
     ms_fFOV = fov;
+    SceneBlend::Update(IsScene());
     UpdateScaledFOV(fov);
     if (g_onCameraFOV)
         g_onCameraFOV();
+}
+
+// For what moves along with the view (the framing, Sprite2d)
+export float GetSceneViewAmount()
+{
+    return SceneBlend::Amount(CDraw::IsScene());
 }
 
 bool CDraw::IsScene()
@@ -509,27 +613,36 @@ void CDraw::UpdateScaledFOV(float fov)
 {
     ms_fScaledOf = fov;
     ms_bScaledForScene = IsScene();
-    if (!ms_bScaledForScene)
+    // 0 the gameplay view, 1 the cutscene's, in between while one eases into the other
+    const float scene = bSmoothCutsceneFOV ? SceneBlend::Amount(ms_bScaledForScene) : (ms_bScaledForScene ? 1.0f : 0.0f);
+
+    // The view's width: the tangent of half the horizontal field of view
+    float width = 0.0f;
+    g_cutsceneCameraZoom = 1.0f;
+    ms_fSpriteScale = 1.0f;
+    if (scene < 1.0f)
     {
-        g_cutsceneCameraZoom = 1.0f;
-        ms_fSpriteScale = 1.0f;
-        // The multiplier widens the view's width (the tangent of the half angle): 2.0 shows twice as much. The
-        // widened view stops at 150 degrees, past which the perspective collapses on wide screens.
+        // The multiplier widens the view: 2.0 shows twice as much. The widened view stops at 150 degrees, past which
+        // the perspective collapses on wide screens.
         constexpr float MaxWidth = 3.7320508f; // tan(75 degrees)
-        float width = tan(DEGTORAD(ConvertFOV(fov)) / 2.0f);
-        float scaled = width * FOVManager::GetCurrentMultiplier();
-        if (scaled > MaxWidth)
-            scaled = std::max(width, MaxWidth);
-        ms_fScaledFOV = RADTODEG(2.0f * Atan(scaled));
+        const float gameplay = tan(DEGTORAD(ConvertFOV(fov)) / 2.0f);
+        width = gameplay * FOVManager::GetCurrentMultiplier();
+        if (width > MaxWidth)
+            width = std::max(gameplay, MaxWidth);
     }
-    else
+    if (scene > 0.0f)
     {
         g_cutsceneCameraZoom = CalculateCutsceneLayout(FindAspectRatio()).zoom;
-        ms_fScaledFOV = ConvertFOVforCutscene(fov);
+        const float cutscene = tan(DEGTORAD(ConvertFOVforCutscene(fov)) / 2.0f);
         // Cutscenes fit the field of view to the screen's width instead of the 4:3 height, so the scene appears
         // larger than in gameplay at the same field of view; sprites follow it to keep their size next to the world
-        ms_fSpriteScale = GetAspectRatio() / DEFAULT_ASPECT_RATIO / g_cutsceneCameraZoom;
+        const float sprites = GetAspectRatio() / DEFAULT_ASPECT_RATIO / g_cutsceneCameraZoom;
+        // In between, both grow by the same ratio at every step
+        const bool between = scene < 1.0f && width > 0.0f;
+        width = between ? width * std::pow(cutscene / width, scene) : cutscene;
+        ms_fSpriteScale = between ? std::pow(sprites, scene) : sprites;
     }
+    ms_fScaledFOV = RADTODEG(2.0f * Atan(width));
 }
 
 void CDraw::CalculateAspectRatio()
@@ -562,6 +675,18 @@ public:
             {
                 fHudAspectRatioConstraint = ParseWidescreenHudOffset(FixSettings().String("MAIN.HudAspectRatioConstraint"));
                 CDraw::Refresh();
+            });
+
+            static auto& shape = FixSettings().Int("MAIN.CutsceneBordersShape");
+            fPictureAspectRatio = shape == 1 ? FILM_ASPECT_RATIO : GAME_PICTURE_ASPECT;
+            OnSettingChange("MAIN.CutsceneBordersShape", []()
+            {
+                fPictureAspectRatio = shape == 1 ? FILM_ASPECT_RATIO : GAME_PICTURE_ASPECT;
+            });
+            bSmoothCutsceneFOV = FixSettings().Bool("MAIN.SmoothCutsceneFOV");
+            OnSettingChange("MAIN.SmoothCutsceneFOV", []()
+            {
+                bSmoothCutsceneFOV = FixSettings().Bool("MAIN.SmoothCutsceneFOV");
             });
 
             // Field of View: a multiplier of the gameplay cameras' corrected field of view
